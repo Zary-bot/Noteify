@@ -1,0 +1,777 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  CATEGORY_SWATCHES,
+  PRIORITY_META,
+  type Activity,
+  type ActivitySortMode,
+  type ActivityViewFilter,
+  type Priority,
+  filterAndSortActivities,
+  formatDeadlineDisplay,
+  formatRecurrenceLabel,
+  formatRelativeDeadline,
+  toLocalDateKey,
+} from '@noteify/shared';
+import {
+  Bell,
+  Calendar as CalendarIcon,
+  Check,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Edit3,
+  Layers,
+  Menu,
+  Moon,
+  Plus,
+  Repeat,
+  Search,
+  Settings,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useNoteify } from '@/context/NoteifyProvider';
+import { ActivityEditorModal } from './ActivityEditorModal';
+import { CalendarTimelineView } from './CalendarTimelineView';
+import { MarkdownView } from './MarkdownView';
+import { SettingsModal } from './SettingsModal';
+
+type ActiveSection = ActivityViewFilter | 'calendar';
+
+export function WorkspaceApp() {
+  const {
+    state,
+    resolvedTheme,
+    user,
+    notificationPermission,
+    toggleQuickTheme,
+    requestNotifications,
+    toggleComplete,
+    toggleSubtask,
+    removeActivity,
+    saveCategory,
+    removeCategory,
+    saveTag,
+    removeTag,
+  } = useNoteify();
+
+  const [section, setSection] = useState<ActiveSection>('upcoming');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  const [priorityFilter, setPriorityFilter] = useState<Priority | null>(null);
+  const [sortBy, setSortBy] = useState<ActivitySortMode>('deadline');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingActivity, setEditingActivity] = useState<Activity | null>(null);
+  const [quickDateKey, setQuickDateKey] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryColor, setNewCategoryColor] = useState<string>(CATEGORY_SWATCHES[0]);
+
+  const [addingTag, setAddingTag] = useState(false);
+  const [newTagName, setNewTagName] = useState('');
+
+  const activeCategories = useMemo(
+    () => state.categories.filter((c) => !c.deletedAt),
+    [state.categories]
+  );
+  const activeTags = useMemo(
+    () => state.tags.filter((t) => !t.deletedAt),
+    [state.tags]
+  );
+  const nonDeletedActivities = useMemo(
+    () => state.activities.filter((a) => !a.deletedAt),
+    [state.activities]
+  );
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Counts for sidebar
+  const counts = useMemo(() => {
+    const todayKey = toLocalDateKey(new Date(nowMs).toISOString());
+    return {
+      upcoming: nonDeletedActivities.filter((a) => !a.completed).length,
+      today: nonDeletedActivities.filter(
+        (a) => !a.completed && toLocalDateKey(a.deadline) === todayKey
+      ).length,
+      overdue: nonDeletedActivities.filter(
+        (a) => !a.completed && new Date(a.deadline).getTime() < nowMs
+      ).length,
+      completed: nonDeletedActivities.filter((a) => a.completed).length,
+      all: nonDeletedActivities.length,
+    };
+  }, [nonDeletedActivities, nowMs]);
+
+  const filteredActivities = useMemo(() => {
+    const viewFilter: ActivityViewFilter =
+      section === 'calendar' ? 'all' : section;
+    return filterAndSortActivities(
+      nonDeletedActivities,
+      {
+        search: searchQuery,
+        view: viewFilter,
+        categoryId: selectedCategoryId,
+        tagId: selectedTagId,
+        priority: priorityFilter,
+        sortBy,
+      },
+      nowMs
+    );
+  }, [
+    nonDeletedActivities,
+    section,
+    searchQuery,
+    selectedCategoryId,
+    selectedTagId,
+    priorityFilter,
+    sortBy,
+    nowMs,
+  ]);
+
+  const categoryMap = useMemo(
+    () => new Map(activeCategories.map((c) => [c.id, c])),
+    [activeCategories]
+  );
+  const tagMap = useMemo(
+    () => new Map(activeTags.map((t) => [t.id, t])),
+    [activeTags]
+  );
+
+  const openNewModal = (dateKey: string | null = null) => {
+    setEditingActivity(null);
+    setQuickDateKey(dateKey);
+    setEditorOpen(true);
+  };
+
+  const openEditModal = (activity: Activity) => {
+    setEditingActivity(activity);
+    setQuickDateKey(null);
+    setEditorOpen(true);
+  };
+
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCategoryName.trim()) return;
+    await saveCategory({ name: newCategoryName.trim(), color: newCategoryColor });
+    setNewCategoryName('');
+    setAddingCategory(false);
+  };
+
+  const handleCreateTag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTagName.trim()) return;
+    const color = CATEGORY_SWATCHES[activeTags.length % CATEGORY_SWATCHES.length];
+    await saveTag({ name: newTagName.trim(), color });
+    setNewTagName('');
+    setAddingTag(false);
+  };
+
+  const headingLabel = useMemo(() => {
+    if (selectedCategoryId) {
+      return categoryMap.get(selectedCategoryId)?.name ?? 'Category';
+    }
+    if (selectedTagId) {
+      const t = tagMap.get(selectedTagId);
+      return t ? `#${t.name}` : 'Tag';
+    }
+    switch (section) {
+      case 'upcoming':
+        return 'Upcoming deadlines';
+      case 'today':
+        return 'Due today';
+      case 'overdue':
+        return 'Overdue';
+      case 'calendar':
+        return 'Calendar & horizon';
+      case 'completed':
+        return 'Completed';
+      case 'all':
+        return 'All activities & notes';
+    }
+  }, [section, selectedCategoryId, selectedTagId, categoryMap, tagMap]);
+
+  return (
+    <div className="workspace-shell">
+      {/* Mobile Sidebar Backdrop */}
+      {sidebarOpen && (
+        <div
+          onClick={() => setSidebarOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'var(--backdrop)',
+            zIndex: 45,
+          }}
+        />
+      )}
+
+      {/* Left Sidebar Rail */}
+      <aside className={`workspace-sidebar ${sidebarOpen ? 'is-open' : ''}`}>
+        <div className="sidebar-top">
+          <Link href="/" className="brand-link" id="workspace-brand-link">
+            <span className="brand-mark">N</span>
+            <span>Noteify</span>
+          </Link>
+          <div style={{ display: 'flex', gap: '0.35rem' }}>
+            <button
+              type="button"
+              id="sidebar-theme-toggle"
+              className="btn-icon"
+              aria-label="Toggle theme"
+              onClick={() => void toggleQuickTheme()}
+            >
+              {resolvedTheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <button
+              type="button"
+              id="sidebar-settings-btn"
+              className="btn-icon"
+              aria-label="Open settings"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Settings size={16} />
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          id="sidebar-new-activity-btn"
+          className="btn btn-primary"
+          style={{ width: '100%' }}
+          onClick={() => {
+            setSidebarOpen(false);
+            openNewModal(null);
+          }}
+        >
+          <Plus size={17} /> Add activity
+        </button>
+
+        {/* Smart Views */}
+        <div>
+          <div className="sidebar-group-label">Desk Views</div>
+          <div className="nav-list">
+            {(
+              [
+                { id: 'upcoming', label: 'Upcoming', icon: Clock, count: counts.upcoming },
+                { id: 'today', label: 'Due Today', icon: Bell, count: counts.today },
+                { id: 'overdue', label: 'Overdue', icon: AlertCircle, count: counts.overdue },
+                { id: 'calendar', label: 'Calendar & Horizon', icon: CalendarIcon, count: null },
+                { id: 'completed', label: 'Completed', icon: CheckCircle2, count: counts.completed },
+                { id: 'all', label: 'All Notes', icon: Layers, count: counts.all },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              const active =
+                section === item.id && !selectedCategoryId && !selectedTagId;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  id={`nav-view-${item.id}`}
+                  className={`nav-item ${active ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setSection(item.id);
+                    setSelectedCategoryId(null);
+                    setSelectedTagId(null);
+                    setSidebarOpen(false);
+                  }}
+                >
+                  <span className="nav-item-left">
+                    <Icon size={16} />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.count !== null && <span className="nav-count">{item.count}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Categories */}
+        <div>
+          <div className="sidebar-group-label">
+            <span>Categories</span>
+            <button
+              type="button"
+              id="add-category-toggle"
+              aria-label="New category"
+              style={{ border: 0, background: 'transparent', color: 'var(--accent-coral)' }}
+              onClick={() => setAddingCategory((v) => !v)}
+            >
+              <Plus size={14} />
+            </button>
+          </div>
+
+          {addingCategory && (
+            <form onSubmit={handleCreateCategory} style={{ display: 'grid', gap: '0.45rem', marginBottom: '0.6rem' }}>
+              <input
+                id="new-category-input"
+                className="input"
+                style={{ padding: '0.45rem 0.65rem', fontSize: '0.83rem' }}
+                placeholder="Category name..."
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+              />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', gap: '0.3rem' }}>
+                  {CATEGORY_SWATCHES.map((swatch) => (
+                    <button
+                      key={swatch}
+                      type="button"
+                      aria-label={`Select color ${swatch}`}
+                      onClick={() => setNewCategoryColor(swatch)}
+                      style={{
+                        width: 16,
+                        height: 16,
+                        borderRadius: '50%',
+                        background: swatch,
+                        border:
+                          newCategoryColor === swatch
+                            ? '2px solid var(--text-primary)'
+                            : '1px solid transparent',
+                        padding: 0,
+                      }}
+                    />
+                  ))}
+                </div>
+                <button type="submit" className="btn btn-primary btn-sm">
+                  Save
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="nav-list">
+            {activeCategories.map((cat) => {
+              const active = selectedCategoryId === cat.id;
+              const count = nonDeletedActivities.filter(
+                (a) => !a.completed && a.categoryId === cat.id
+              ).length;
+              return (
+                <div key={cat.id} style={{ display: 'flex', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className={`nav-item ${active ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setSelectedCategoryId(active ? null : cat.id);
+                      setSelectedTagId(null);
+                      if (section === 'calendar') setSection('all');
+                      setSidebarOpen(false);
+                    }}
+                  >
+                    <span className="nav-item-left">
+                      <span className="dot" style={{ background: cat.color }} />
+                      <span>{cat.name}</span>
+                    </span>
+                    <span className="nav-count">{count}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${cat.name}`}
+                    className="btn-ghost btn-sm"
+                    style={{ padding: '0.25rem', opacity: 0.6 }}
+                    onClick={() => void removeCategory(cat.id)}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Tags */}
+        <div>
+          <div className="sidebar-group-label">
+            <span>Tags</span>
+            <button
+              type="button"
+              id="add-tag-toggle"
+              aria-label="New tag"
+              style={{ border: 0, background: 'transparent', color: 'var(--accent-coral)' }}
+              onClick={() => setAddingTag((v) => !v)}
+            >
+              <Plus size={14} />
+            </button>
+          </div>
+
+          {addingTag && (
+            <form onSubmit={handleCreateTag} style={{ display: 'flex', gap: '0.35rem', marginBottom: '0.55rem' }}>
+              <input
+                id="new-tag-input"
+                className="input"
+                style={{ padding: '0.42rem 0.6rem', fontSize: '0.82rem' }}
+                placeholder="tag-name"
+                value={newTagName}
+                onChange={(e) => setNewTagName(e.target.value)}
+              />
+              <button type="submit" className="btn btn-secondary btn-sm">
+                Add
+              </button>
+            </form>
+          )}
+
+          <div className="pill-row" style={{ padding: '0 0.35rem' }}>
+            {activeTags.map((tag) => {
+              const active = selectedTagId === tag.id;
+              return (
+                <span
+                  key={tag.id}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.15rem' }}
+                >
+                  <button
+                    type="button"
+                    className={`filter-pill ${active ? 'is-active' : ''}`}
+                    style={{ fontSize: '0.74rem', padding: '0.25rem 0.58rem' }}
+                    onClick={() => {
+                      setSelectedTagId(active ? null : tag.id);
+                      setSelectedCategoryId(null);
+                      if (section === 'calendar') setSection('all');
+                      setSidebarOpen(false);
+                    }}
+                  >
+                    #{tag.name}
+                  </button>
+                  {active && (
+                    <button
+                      type="button"
+                      aria-label={`Delete #${tag.name}`}
+                      className="btn-ghost btn-sm"
+                      style={{ padding: '0.15rem' }}
+                      onClick={() => {
+                        setSelectedTagId(null);
+                        void removeTag(tag.id);
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Account & Offline Sync Footer */}
+        <div className="sidebar-footer">
+          <div className="sync-card">
+            {user ? (
+              <>
+                <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {user.email}
+                </div>
+                <div style={{ color: 'var(--accent-sage)', fontSize: '0.75rem', marginTop: '0.2rem' }}>
+                  ● Cloud sync active ({state.syncStatus})
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ fontWeight: 600 }}>Offline Guest Desk</div>
+                <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', margin: '0.2rem 0 0.55rem' }}>
+                  Saved locally in IndexedDB. Sign in anytime to sync across phone & web.
+                </div>
+                <Link href="/login" id="sidebar-signin-cta" className="btn btn-secondary btn-sm" style={{ width: '100%' }}>
+                  Sign in & sync
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="workspace-main">
+        {/* Mobile Header */}
+        <div className="mobile-topbar">
+          <button
+            type="button"
+            id="mobile-menu-open"
+            className="btn-icon"
+            aria-label="Open menu"
+            onClick={() => setSidebarOpen(true)}
+          >
+            <Menu size={18} />
+          </button>
+          <span className="brand-link">
+            <span className="brand-mark" style={{ width: 26, height: 26, fontSize: '0.9rem' }}>
+              N
+            </span>
+            <span>Noteify</span>
+          </span>
+          <button
+            type="button"
+            id="mobile-quick-add"
+            className="btn btn-primary btn-sm"
+            onClick={() => openNewModal(null)}
+          >
+            <Plus size={15} /> Add
+          </button>
+        </div>
+
+        <header className="workspace-header">
+          <div>
+            <p className="eyebrow">Personal deadline desk</p>
+            <h1 className="workspace-title">{headingLabel}</h1>
+            <p className="workspace-subtitle">
+              {counts.upcoming === 0
+                ? 'Nothing active scheduled right now'
+                : `${counts.upcoming} active ${counts.upcoming === 1 ? 'activity' : 'activities'} · ${counts.today} due today`}
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            {notificationPermission !== 'granted' && notificationPermission !== 'unsupported' && (
+              <button
+                type="button"
+                id="workspace-enable-alerts"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void requestNotifications()}
+              >
+                <Bell size={15} /> Enable reminders
+              </button>
+            )}
+            <button
+              type="button"
+              id="workspace-add-activity-btn"
+              className="btn btn-primary"
+              onClick={() => openNewModal(null)}
+            >
+              <Plus size={17} /> Add activity
+            </button>
+          </div>
+        </header>
+
+        {/* Search, Priority & Sort Controls */}
+        {section !== 'calendar' && (
+          <div className="toolbar-controls">
+            <div className="search-box">
+              <Search size={16} />
+              <input
+                id="workspace-search-input"
+                className="input"
+                placeholder="Search titles, Markdown notes, or subtasks..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+
+            <div className="pill-row" role="group" aria-label="Filter by priority">
+              {(['all', 'urgent', 'high', 'medium', 'low'] as const).map((p) => {
+                const isActive =
+                  (p === 'all' && priorityFilter === null) || priorityFilter === p;
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    id={`priority-filter-${p}`}
+                    className={`filter-pill ${isActive ? 'is-active' : ''}`}
+                    onClick={() => setPriorityFilter(p === 'all' ? null : p)}
+                  >
+                    {p === 'all' ? 'All priorities' : PRIORITY_META[p].label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <select
+              id="workspace-sort-select"
+              className="select"
+              style={{ width: 'auto' }}
+              aria-label="Sort activities"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as ActivitySortMode)}
+            >
+              <option value="deadline">Sort: Deadline</option>
+              <option value="priority">Sort: Priority</option>
+              <option value="updated">Sort: Recently updated</option>
+            </select>
+          </div>
+        )}
+
+        {/* Calendar & Timeline Mode vs List Mode */}
+        {section === 'calendar' ? (
+          <CalendarTimelineView
+            activities={nonDeletedActivities}
+            onSelectEdit={openEditModal}
+            onToggleComplete={(id) => void toggleComplete(id)}
+            onQuickAddDate={(dateKey) => openNewModal(dateKey)}
+          />
+        ) : filteredActivities.length === 0 ? (
+          <section className="empty-desk">
+            <span className="badge badge-coral">01 · Quiet Desk</span>
+            <h2>Make room for what matters.</h2>
+            <p>
+              {searchQuery || priorityFilter || selectedCategoryId || selectedTagId
+                ? 'No activities match your current search or filter.'
+                : 'Plan your first deadline, attach Markdown notes or subtasks, and let Noteify remind you ahead of time.'}
+            </p>
+            <button
+              type="button"
+              id="empty-state-add-btn"
+              className="btn btn-primary"
+              onClick={() => openNewModal(null)}
+            >
+              <Plus size={16} /> Add your first activity
+            </button>
+          </section>
+        ) : (
+          <section className="activity-list" aria-live="polite">
+            {filteredActivities.map((act) => {
+              const rel = formatRelativeDeadline(act.deadline, nowMs);
+              const cat = act.categoryId ? categoryMap.get(act.categoryId) : null;
+              const recLabel = formatRecurrenceLabel(act.recurrenceRule);
+              const activeReminders = act.reminders.filter((r) => r.enabled);
+              const doneSubtasks = act.subtasks.filter((s) => s.completed).length;
+
+              const priorityBadgeClass =
+                act.priority === 'urgent'
+                  ? 'badge-coral'
+                  : act.priority === 'high'
+                  ? 'badge-amber'
+                  : act.priority === 'medium'
+                  ? 'badge-sage'
+                  : 'badge-muted';
+
+              return (
+                <article
+                  key={act.id}
+                  className={`activity-card ${act.completed ? 'is-completed' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className={`check-circle ${act.completed ? 'is-checked' : ''}`}
+                    aria-label={act.completed ? 'Mark incomplete' : 'Mark complete'}
+                    onClick={() => void toggleComplete(act.id)}
+                  >
+                    {act.completed && <Check size={14} />}
+                  </button>
+
+                  <div style={{ minWidth: 0 }}>
+                    <h3 className="activity-title">{act.title}</h3>
+
+                    <div className="activity-meta-row">
+                      <span className="deadline-stamp">
+                        {formatDeadlineDisplay(act.deadline)}
+                      </span>
+                      {!act.completed && (
+                        <span
+                          className={`badge ${
+                            rel.isOverdue
+                              ? 'badge-danger'
+                              : rel.isDueSoon
+                              ? 'badge-coral'
+                              : 'badge-muted'
+                          }`}
+                        >
+                          {rel.text}
+                        </span>
+                      )}
+                      <span className={`badge ${priorityBadgeClass}`}>
+                        {PRIORITY_META[act.priority].label}
+                      </span>
+                      {cat && (
+                        <span className="badge badge-muted">
+                          <span className="dot" style={{ background: cat.color }} />
+                          {cat.name}
+                        </span>
+                      )}
+                      {recLabel && (
+                        <span className="badge badge-sage">
+                          <Repeat size={11} /> {recLabel}
+                        </span>
+                      )}
+                      {act.tagIds.map((tid) => {
+                        const tag = tagMap.get(tid);
+                        if (!tag) return null;
+                        return (
+                          <span key={tid} className="badge badge-muted mono-text">
+                            #{tag.name}
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    {act.richNotes && <MarkdownView content={act.richNotes} />}
+
+                    {act.subtasks.length > 0 && (
+                      <div className="subtasks-box">
+                        <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                          Subtasks ({doneSubtasks}/{act.subtasks.length})
+                        </div>
+                        {act.subtasks.map((st) => (
+                          <label
+                            key={st.id}
+                            className={`subtask-row ${st.completed ? 'is-done' : ''}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={st.completed}
+                              onChange={() => void toggleSubtask(act.id, st.id)}
+                            />
+                            <span>{st.title}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+
+                    {activeReminders.length > 0 && (
+                      <div className="reminders-line">
+                        <Bell size={13} />
+                        <span>
+                          Reminders: {activeReminders.map((r) => r.label).join(' · ')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="card-actions">
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      title="Edit activity"
+                      aria-label={`Edit ${act.title}`}
+                      onClick={() => openEditModal(act)}
+                    >
+                      <Edit3 size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      title="Delete activity"
+                      aria-label={`Delete ${act.title}`}
+                      onClick={() => void removeActivity(act.id)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
+        )}
+      </main>
+
+      <ActivityEditorModal
+        open={editorOpen}
+        editingActivity={editingActivity}
+        initialDateKey={quickDateKey}
+        onClose={() => setEditorOpen(false)}
+      />
+
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+    </div>
+  );
+}

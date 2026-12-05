@@ -1,16 +1,44 @@
-# Gradle
-.gradle/
-**/build/
+# Dependencies
+node_modules/
+.pnpm-store/
 
-# Local Android SDK configuration
-local.properties
+# Turborepo
+.turbo/
 
-# Android Studio / IntelliJ
+# Next.js
+.next/
+out/
+
+# Expo & React Native
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+apps/mobile/android/
+apps/mobile/ios/
+
+# Package builds
+packages/*/dist/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Supabase local temp
+supabase/.branches/
+supabase/.temp/
+
+# IDEs & OS
 .idea/
+.vscode/
 *.iml
-.externalNativeBuild/
-.cxx/
-
-# OS files
 .DS_Store
 Thumbs.db

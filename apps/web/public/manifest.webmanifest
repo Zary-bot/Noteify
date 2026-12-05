@@ -1,0 +1,16 @@
+{
+  "name": "Noteify — Personal Deadline Desk",
+  "short_name": "Noteify",
+  "description": "Offline-first deadline notifier, rich notes, calendar, and cloud-synced reminders.",
+  "start_url": "/app",
+  "display": "standalone",
+  "background_color": "#F7F4EF",
+  "theme_color": "#D97757",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "48x48",
+      "type": "image/x-icon"
+    }
+  ]
+}
