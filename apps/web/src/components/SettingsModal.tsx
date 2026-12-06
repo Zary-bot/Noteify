@@ -1,15 +1,18 @@
 'use client';
 
-import React from 'react';
-import type { ThemeMode } from '@noteify/shared';
-import { RefreshCw, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import type { NotificationSoundMode, ThemeMode } from '@noteify/shared';
+import { RefreshCw, Upload, Volume2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useNoteify } from '@/context/NoteifyProvider';
+import { playWebReminderSound } from '@/lib/notifications';
 
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
 }
+
+const MAX_AUDIO_BYTES = 3 * 1024 * 1024; // 3 MB
 
 export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const {
@@ -24,7 +27,41 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     signOut,
   } = useNoteify();
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [soundNotice, setSoundNotice] = useState<string | null>(null);
+
   if (!open) return null;
+
+  const handleUploadCustomSound = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setSoundNotice(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > MAX_AUDIO_BYTES) {
+      setSoundNotice('Please choose an audio clip under 3 MB (e.g. a short .mp3 or .wav chime).');
+      e.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUri = typeof reader.result === 'string' ? reader.result : null;
+      if (dataUri) {
+        void updatePreferences({
+          notificationSound: 'custom',
+          customSoundName: file.name,
+          customSoundUri: dataUri,
+        });
+        setSoundNotice(`Saved custom sound: ${file.name}`);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleTestSound = () => {
+    void playWebReminderSound(state.preferences);
+  };
 
   const handleExportJson = () => {
     const payload = JSON.stringify(
@@ -97,6 +134,112 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 </button>
               ))}
             </div>
+          </section>
+
+          {/* Notification Sound */}
+          <section
+            style={{
+              padding: '1rem',
+              borderRadius: '14px',
+              border: '1px solid var(--border-subtle)',
+              display: 'grid',
+              gap: '0.7rem',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: '0.92rem' }}>Notification sound</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  Uses system default out of the box, or upload your own custom audio tone
+                </div>
+              </div>
+              <button
+                type="button"
+                id="settings-test-sound-btn"
+                className="btn btn-secondary btn-sm"
+                onClick={handleTestSound}
+              >
+                <Volume2 size={14} /> Test sound
+              </button>
+            </div>
+
+            <div className="pill-row">
+              {(
+                [
+                  { id: 'system', label: 'System Default' },
+                  { id: 'signature', label: 'Signature Chime (2.6s)' },
+                  {
+                    id: 'custom',
+                    label: state.preferences.customSoundName
+                      ? `Custom (${state.preferences.customSoundName.slice(0, 18)})`
+                      : 'Custom Sound',
+                  },
+                ] as Array<{ id: NotificationSoundMode; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  id={`sound-option-${opt.id}`}
+                  className={`filter-pill ${
+                    state.preferences.notificationSound === opt.id ? 'is-active' : ''
+                  }`}
+                  onClick={() => {
+                    if (opt.id === 'custom' && !state.preferences.customSoundUri) {
+                      fileInputRef.current?.click();
+                      return;
+                    }
+                    void updatePreferences({ notificationSound: opt.id });
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+              <input
+                ref={fileInputRef}
+                id="custom-sound-file-input"
+                type="file"
+                accept="audio/*,.mp3,.wav,.ogg,.m4a"
+                style={{ display: 'none' }}
+                onChange={handleUploadCustomSound}
+              />
+              <button
+                type="button"
+                id="upload-custom-sound-btn"
+                className="btn btn-secondary btn-sm"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload size={14} />{' '}
+                {state.preferences.customSoundName
+                  ? 'Replace custom sound'
+                  : 'Add custom sound (.mp3, .wav, .ogg)'}
+              </button>
+
+              {state.preferences.customSoundName && (
+                <button
+                  type="button"
+                  id="clear-custom-sound-btn"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() =>
+                    void updatePreferences({
+                      notificationSound: 'system',
+                      customSoundName: null,
+                      customSoundUri: null,
+                    })
+                  }
+                >
+                  Reset to default
+                </button>
+              )}
+            </div>
+
+            {soundNotice && (
+              <div style={{ fontSize: '0.78rem', color: 'var(--accent-sage)', fontWeight: 600 }}>
+                {soundNotice}
+              </div>
+            )}
           </section>
 
           {/* Notifications & Reminder Defaults */}

@@ -1,7 +1,20 @@
-import React from 'react';
-import { Pressable, ScrollView, Switch, StyleSheet, Text, View } from 'react-native';
-import type { ThemeMode } from '@noteify/shared';
+import React, { useState } from 'react';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import type { NotificationSoundMode, ThemeMode } from '@noteify/shared';
 import { useMobileNoteify } from '../context/MobileNoteifyProvider';
+import {
+  openAndroidSystemSoundPicker,
+  triggerImmediateTestNotification,
+} from '../lib/notifications';
 
 interface SettingsScreenProps {
   onOpenAuth: () => void;
@@ -21,9 +34,34 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
     signOut,
   } = useMobileNoteify();
 
+  const [soundStatus, setSoundStatus] = useState<string | null>(null);
+
   const guestItemsCount = state.activities.filter(
     (a) => !a.deletedAt && !a.userId
   ).length;
+
+  const handlePickCustomSoundFile = async () => {
+    setSoundStatus(null);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'audio/*',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+
+      if (result.canceled || !result.assets?.length) return;
+      const picked = result.assets[0];
+
+      await updatePreferences({
+        notificationSound: 'custom',
+        customSoundName: picked.name,
+        customSoundUri: picked.uri,
+      });
+      setSoundStatus(`Selected custom sound: ${picked.name}`);
+    } catch {
+      setSoundStatus('Could not load the selected audio file.');
+    }
+  };
 
   return (
     <ScrollView
@@ -67,7 +105,14 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
           </>
         ) : (
           <>
-            <Text style={{ fontSize: 13.5, color: palette.textSecondary, lineHeight: 19, marginBottom: 12 }}>
+            <Text
+              style={{
+                fontSize: 13.5,
+                color: palette.textSecondary,
+                lineHeight: 19,
+                marginBottom: 12,
+              }}
+            >
               Offline Guest Mode active. {guestItemsCount} local{' '}
               {guestItemsCount === 1 ? 'activity is' : 'activities are'} saved in on-device
               SQLite and will merge into your account when you sign in.
@@ -77,7 +122,10 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
             </Text>
             <Pressable
               onPress={onOpenAuth}
-              style={[styles.btn, { backgroundColor: palette.accentCoral, alignSelf: 'flex-start' }]}
+              style={[
+                styles.btn,
+                { backgroundColor: palette.accentCoral, alignSelf: 'flex-start' },
+              ]}
             >
               <Text style={styles.btnWhiteText}>Sign in or Create Account</Text>
             </Pressable>
@@ -121,6 +169,144 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
             );
           })}
         </View>
+      </View>
+
+      {/* Notification Sound */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: palette.bgSurface, borderColor: palette.borderSubtle },
+        ]}
+      >
+        <View style={styles.soundHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.cardTitle, { color: palette.textPrimary }]}>
+              Notification Sound
+            </Text>
+            <Text style={{ fontSize: 12, color: palette.textMuted, marginTop: 2 }}>
+              System Default by default, Noteify 2.6s Signature Chime, or your own custom
+              audio file
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => void triggerImmediateTestNotification(state.preferences)}
+            style={[styles.btn, { backgroundColor: palette.accentSage }]}
+          >
+            <Text style={styles.btnWhiteText}>Test Sound</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.soundModeStack}>
+          {(
+            [
+              {
+                id: 'system',
+                title: 'System Default',
+                subtitle: 'Uses your phone default notification ringtone',
+              },
+              {
+                id: 'signature',
+                title: 'Noteify Signature Chime (2.6s)',
+                subtitle: 'Medium 3-repeat warm chime bundled for offline alarms',
+              },
+              {
+                id: 'custom',
+                title: state.preferences.customSoundName
+                  ? `Custom: ${state.preferences.customSoundName}`
+                  : 'Custom Audio File',
+                subtitle: 'Pick an .mp3, .wav, or .ogg file from your phone',
+              },
+            ] as Array<{ id: NotificationSoundMode; title: string; subtitle: string }>
+          ).map((item) => {
+            const active = state.preferences.notificationSound === item.id;
+            return (
+              <Pressable
+                key={item.id}
+                onPress={() => {
+                  if (item.id === 'custom' && !state.preferences.customSoundUri) {
+                    void handlePickCustomSoundFile();
+                    return;
+                  }
+                  void updatePreferences({ notificationSound: item.id });
+                }}
+                style={[
+                  styles.soundOptionRow,
+                  {
+                    backgroundColor: active ? palette.accentCoralSoft : palette.bgElevated,
+                    borderColor: active ? palette.accentCoral : palette.borderSubtle,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={{
+                      fontWeight: '700',
+                      fontSize: 13.5,
+                      color: active ? palette.accentCoral : palette.textPrimary,
+                    }}
+                  >
+                    {item.title}
+                  </Text>
+                  <Text style={{ fontSize: 12, color: palette.textMuted, marginTop: 2 }}>
+                    {item.subtitle}
+                  </Text>
+                </View>
+                <Text
+                  style={{
+                    fontWeight: '800',
+                    color: active ? palette.accentCoral : palette.textMuted,
+                  }}
+                >
+                  {active ? '●' : '○'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+          <Pressable
+            onPress={() => void handlePickCustomSoundFile()}
+            style={[
+              styles.secondaryBtn,
+              {
+                backgroundColor: palette.bgElevated,
+                borderColor: palette.borderStrong,
+              },
+            ]}
+          >
+            <Text style={{ fontSize: 12.5, fontWeight: '700', color: palette.textPrimary }}>
+              + Pick Custom Sound (.mp3 / .wav)
+            </Text>
+          </Pressable>
+
+          {Platform.OS === 'android' && (
+            <Pressable
+              onPress={() =>
+                void openAndroidSystemSoundPicker(state.preferences.notificationSound)
+              }
+              style={[
+                styles.secondaryBtn,
+                {
+                  backgroundColor: palette.bgElevated,
+                  borderColor: palette.borderSubtle,
+                },
+              ]}
+            >
+              <Text
+                style={{ fontSize: 12.5, fontWeight: '600', color: palette.textSecondary }}
+              >
+                OS Channel Ringtone Settings
+              </Text>
+            </Pressable>
+          )}
+        </View>
+
+        {soundStatus && (
+          <Text style={{ fontSize: 12, fontWeight: '600', color: palette.accentSage }}>
+            {soundStatus}
+          </Text>
+        )}
       </View>
 
       {/* Alarms & Notification Channels */}
@@ -205,11 +391,33 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 16, fontWeight: '700' },
   btn: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10 },
   btnWhiteText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
+  secondaryBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
   themePill: {
     flex: 1,
     alignItems: 'center',
     paddingVertical: 9,
     borderRadius: 10,
+    borderWidth: 1,
+  },
+  soundHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  soundModeStack: { gap: 8, marginTop: 2 },
+  soundOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
     borderWidth: 1,
   },
   switchRow: {

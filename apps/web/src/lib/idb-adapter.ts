@@ -94,6 +94,9 @@ function migrateLegacyLocalStorageNotes(): WorkspaceSnapshot | null {
         defaultHourReminder: true,
         pushRemindersEnabled: true,
         emailRemindersEnabled: false,
+        notificationSound: 'system',
+        customSoundName: null,
+        customSoundUri: null,
       },
     };
   } catch {

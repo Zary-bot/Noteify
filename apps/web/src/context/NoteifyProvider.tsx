@@ -71,8 +71,8 @@ export function NoteifyProvider({ children }: { children: React.ReactNode }) {
   const [engine] = useState(
     () =>
       new NoteifyStoreEngine(createIndexedDbAdapter(), {
-        onRemindersChanged: (activeActivities) => {
-          scheduleBrowserReminders(activeActivities);
+        onRemindersChanged: (activeActivities, prefs) => {
+          scheduleBrowserReminders(activeActivities, prefs);
         },
       })
   );
@@ -199,8 +199,10 @@ export function NoteifyProvider({ children }: { children: React.ReactNode }) {
     const perm = await Notification.requestPermission();
     setNotificationPermission(perm);
     if (perm === 'granted') {
+      const current = engine.getState();
       scheduleBrowserReminders(
-        engine.getState().activities.filter((a) => !a.deletedAt && !a.completed)
+        current.activities.filter((a) => !a.deletedAt && !a.completed),
+        current.preferences
       );
       const supabase = getSupabaseBrowserClient();
       await registerServiceWorkerAndWebPush(supabase, user?.id ?? null);

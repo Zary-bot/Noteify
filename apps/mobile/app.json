@@ -3,7 +3,7 @@
     "name": "Noteify",
     "slug": "noteify",
     "scheme": "noteify",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -13,6 +13,11 @@
     },
     "android": {
       "package": "com.noteify.app",
+      "permissions": [
+        "android.permission.VIBRATE",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.SCHEDULE_EXACT_ALARM"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#F7F4EF",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -25,7 +30,18 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-sqlite"
+      "expo-sqlite",
+      "expo-audio",
+      [
+        "expo-notifications",
+        {
+          "color": "#D97757",
+          "defaultChannel": "deadlines-system-v2",
+          "sounds": [
+            "./assets/sounds/noteify_chime.wav"
+          ]
+        }
+      ]
     ]
   }
 }

@@ -1,7 +1,14 @@
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import type { Activity } from '@noteify/shared';
+import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
+import type { Activity, NotificationSoundMode, UserPreferences } from '@noteify/shared';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import signatureChimeAsset from '../../assets/sounds/noteify_chime.wav';
+
+export const CHANNEL_SYSTEM = 'deadlines-system-v2';
+export const CHANNEL_SIGNATURE = 'deadlines-signature-v2';
+
+let activePreviewPlayer: AudioPlayer | null = null;
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -12,17 +19,62 @@ Notifications.setNotificationHandler({
   }),
 });
 
+export function getChannelIdForSoundMode(mode?: NotificationSoundMode): string {
+  if (mode === 'signature') return CHANNEL_SIGNATURE;
+  return CHANNEL_SYSTEM;
+}
+
+export async function ensureAndroidChannels(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+
+  // Clean up legacy silent v1 channel if present
+  try {
+    await Notifications.deleteNotificationChannelAsync('deadlines');
+  } catch {
+    // Ignore if already absent
+  }
+
+  await Notifications.setNotificationChannelAsync(CHANNEL_SYSTEM, {
+    name: 'Deadline reminders (System Sound)',
+    description: 'Uses your phone default notification sound (or OS-selected custom tone)',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: 'default',
+    enableVibrate: true,
+    vibrationPattern: [0, 250, 150, 250],
+    lightColor: '#D97757',
+    audioAttributes: {
+      usage: Notifications.AndroidAudioUsage.NOTIFICATION,
+      contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+      flags: {
+        enforceAudibility: true,
+        requestHardwareAudioVideoSynchronization: false,
+      },
+    },
+  });
+
+  await Notifications.setNotificationChannelAsync(CHANNEL_SIGNATURE, {
+    name: 'Deadline reminders (Signature Chime)',
+    description: 'Plays Noteify 2.6s warm 3-repeat chime',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: 'noteify_chime.wav',
+    enableVibrate: true,
+    vibrationPattern: [0, 250, 150, 250],
+    lightColor: '#D97757',
+    audioAttributes: {
+      usage: Notifications.AndroidAudioUsage.NOTIFICATION,
+      contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+      flags: {
+        enforceAudibility: true,
+        requestHardwareAudioVideoSynchronization: false,
+      },
+    },
+  });
+}
+
 export async function initializeMobileNotifications(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
 
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('deadlines', {
-      name: 'Deadline reminders',
-      importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 250, 150, 250],
-      lightColor: '#D97757',
-    });
-  }
+  await ensureAndroidChannels();
 
   const existing = await Notifications.getPermissionsAsync();
   if (existing.granted) return true;
@@ -30,14 +82,117 @@ export async function initializeMobileNotifications(): Promise<boolean> {
   return requested.granted;
 }
 
-export async function syncLocalDeviceAlarms(activities: Activity[]): Promise<void> {
+export async function playMobileCustomOrSignatureAudio(
+  preferences?: Pick<UserPreferences, 'notificationSound' | 'customSoundUri'>
+): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    await setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      interruptionMode: 'mixWithOthers',
+    });
+
+    if (activePreviewPlayer) {
+      try {
+        activePreviewPlayer.pause();
+        activePreviewPlayer.remove();
+      } catch {
+        // Ignore cleanup error
+      }
+      activePreviewPlayer = null;
+    }
+
+    const source =
+      preferences?.notificationSound === 'custom' && preferences.customSoundUri
+        ? preferences.customSoundUri
+        : signatureChimeAsset;
+
+    const player = createAudioPlayer(source);
+    activePreviewPlayer = player;
+    player.play();
+  } catch {
+    // Fallback gracefully if audio player cannot initialize
+  }
+}
+
+export async function triggerImmediateTestNotification(
+  preferences?: UserPreferences
+): Promise<void> {
+  if (Platform.OS === 'web') return;
+  await ensureAndroidChannels();
+
+  const perms = await Notifications.getPermissionsAsync();
+  if (!perms.granted) {
+    const req = await Notifications.requestPermissionsAsync();
+    if (!req.granted) return;
+  }
+
+  const mode = preferences?.notificationSound ?? 'system';
+  const channelId = getChannelIdForSoundMode(mode);
+
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'Noteify Test Reminder',
+      body:
+        mode === 'custom' && preferences?.customSoundName
+          ? `Playing custom sound: ${preferences.customSoundName}`
+          : mode === 'signature'
+          ? 'Playing Noteify 2.6s Signature Chime'
+          : 'Playing your System Default notification sound',
+      sound: mode === 'signature' ? 'noteify_chime.wav' : 'default',
+    },
+    trigger:
+      Platform.OS === 'android'
+        ? {
+            type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+            seconds: 1,
+            channelId,
+          }
+        : null,
+  });
+
+  if (mode === 'custom' && preferences?.customSoundUri) {
+    await playMobileCustomOrSignatureAudio(preferences);
+  }
+}
+
+export async function openAndroidSystemSoundPicker(
+  mode?: NotificationSoundMode
+): Promise<void> {
+  if (Platform.OS !== 'android') {
+    await Linking.openSettings();
+    return;
+  }
+  await ensureAndroidChannels();
+  const channelId = getChannelIdForSoundMode(mode);
+  try {
+    await Linking.sendIntent('android.settings.CHANNEL_NOTIFICATION_SETTINGS', [
+      { key: 'android.provider.extra.APP_PACKAGE', value: 'com.noteify.app' },
+      { key: 'android.provider.extra.CHANNEL_ID', value: channelId },
+    ]);
+  } catch {
+    await Linking.openSettings();
+  }
+}
+
+export async function syncLocalDeviceAlarms(
+  activities: Activity[],
+  preferences?: UserPreferences
+): Promise<void> {
   if (Platform.OS === 'web') return;
   try {
     const perms = await Notifications.getPermissionsAsync();
     if (!perms.granted) return;
 
+    await ensureAndroidChannels();
     await Notifications.cancelAllScheduledNotificationsAsync();
     const now = Date.now();
+
+    const soundMode = preferences?.notificationSound ?? 'system';
+    const channelId = getChannelIdForSoundMode(soundMode);
+    const contentSound =
+      soundMode === 'signature' ? 'noteify_chime.wav' : 'default';
 
     for (const act of activities) {
       if (act.completed || act.deletedAt) continue;
@@ -51,12 +206,12 @@ export async function syncLocalDeviceAlarms(activities: Activity[]): Promise<voi
             title: `${act.title} (${rem.label})`,
             body: `Due ${new Date(act.deadline).toLocaleString()}`,
             data: { activityId: act.id, reminderId: rem.id },
-            sound: 'default',
+            sound: contentSound,
           },
           trigger: {
             type: Notifications.SchedulableTriggerInputTypes.DATE,
             date: triggerDate,
-            channelId: Platform.OS === 'android' ? 'deadlines' : undefined,
+            channelId: Platform.OS === 'android' ? channelId : undefined,
           },
         });
       }

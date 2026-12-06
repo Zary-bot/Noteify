@@ -24,8 +24,10 @@ import {
 } from '@noteify/shared';
 import { createMobileSqliteAdapter } from '../lib/sqlite-adapter';
 import { getMobileSupabaseClient, isMobileSupabaseConfigured } from '../lib/supabase';
+import * as Notifications from 'expo-notifications';
 import {
   initializeMobileNotifications,
+  playMobileCustomOrSignatureAudio,
   registerExpoPushTokenWithSupabase,
   syncLocalDeviceAlarms,
 } from '../lib/notifications';
@@ -58,8 +60,8 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
   const [engine] = useState(
     () =>
       new NoteifyStoreEngine(createMobileSqliteAdapter(), {
-        onRemindersChanged: (active) => {
-          void syncLocalDeviceAlarms(active);
+        onRemindersChanged: (active, prefs) => {
+          void syncLocalDeviceAlarms(active, prefs);
         },
       })
   );
@@ -76,6 +78,17 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     void engine.hydrate();
     initializeMobileNotifications().then(setAlarmsGranted);
+
+    const receivedSub = Notifications.addNotificationReceivedListener(() => {
+      const prefs = engine.getState().preferences;
+      if (prefs.notificationSound === 'custom' && prefs.customSoundUri) {
+        void playMobileCustomOrSignatureAudio(prefs);
+      }
+    });
+
+    return () => {
+      receivedSub.remove();
+    };
   }, [engine]);
 
   useEffect(() => {
@@ -145,8 +158,10 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
     const granted = await initializeMobileNotifications();
     setAlarmsGranted(granted);
     if (granted) {
+      const current = engine.getState();
       await syncLocalDeviceAlarms(
-        engine.getState().activities.filter((a) => !a.deletedAt && !a.completed)
+        current.activities.filter((a) => !a.deletedAt && !a.completed),
+        current.preferences
       );
     }
     return granted;

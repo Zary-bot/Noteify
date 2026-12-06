@@ -38,11 +38,19 @@ export class NoteifyStoreEngine {
   private state: StoreState;
   private listeners = new Set<Listener>();
   private adapter: LocalStorageAdapter;
-  private onRemindersChanged?: (activities: Activity[]) => void;
+  private onRemindersChanged?: (
+    activities: Activity[],
+    preferences: UserPreferences
+  ) => void;
 
   constructor(
     adapter: LocalStorageAdapter,
-    options?: { onRemindersChanged?: (activities: Activity[]) => void }
+    options?: {
+      onRemindersChanged?: (
+        activities: Activity[],
+        preferences: UserPreferences
+      ) => void;
+    }
   ) {
     this.adapter = adapter;
     this.onRemindersChanged = options?.onRemindersChanged;
@@ -59,6 +67,9 @@ export class NoteifyStoreEngine {
         defaultHourReminder: true,
         pushRemindersEnabled: true,
         emailRemindersEnabled: false,
+        notificationSound: 'system',
+        customSoundName: null,
+        customSoundUri: null,
       },
       hydrated: false,
       syncStatus: 'offline-guest',
@@ -94,7 +105,8 @@ export class NoteifyStoreEngine {
     await this.adapter.save(snapshot);
     if (triggerReminders && this.onRemindersChanged) {
       this.onRemindersChanged(
-        this.state.activities.filter((a) => !a.deletedAt && !a.completed)
+        this.state.activities.filter((a) => !a.deletedAt && !a.completed),
+        this.state.preferences
       );
     }
   }
@@ -131,7 +143,8 @@ export class NoteifyStoreEngine {
           this.emit();
           if (this.onRemindersChanged) {
             this.onRemindersChanged(
-              this.state.activities.filter((a) => !a.deletedAt && !a.completed)
+              this.state.activities.filter((a) => !a.deletedAt && !a.completed),
+              this.state.preferences
             );
           }
           return;
@@ -399,11 +412,13 @@ export class NoteifyStoreEngine {
   }
 
   public async updatePreferences(partial: Partial<UserPreferences>): Promise<void> {
+    const soundChanged =
+      partial.notificationSound !== undefined || partial.customSoundUri !== undefined;
     this.state = {
       ...this.state,
       preferences: { ...this.state.preferences, ...partial },
     };
-    await this.persistAndEmit(false);
+    await this.persistAndEmit(soundChanged);
   }
 
   /**

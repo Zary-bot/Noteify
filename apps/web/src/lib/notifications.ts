@@ -1,4 +1,4 @@
-import type { Activity } from '@noteify/shared';
+import type { Activity, UserPreferences } from '@noteify/shared';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 const MAX_SET_TIMEOUT_MS = 2_147_483_647;
@@ -11,7 +11,27 @@ export function clearBrowserReminderTimers(): void {
   activeTimers = [];
 }
 
-export function scheduleBrowserReminders(activities: Activity[]): void {
+export async function playWebReminderSound(
+  preferences?: Pick<UserPreferences, 'notificationSound' | 'customSoundUri'>
+): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    const src =
+      preferences?.notificationSound === 'custom' && preferences.customSoundUri
+        ? preferences.customSoundUri
+        : '/sounds/noteify_chime.wav';
+    const audio = new Audio(src);
+    audio.volume = 0.85;
+    await audio.play();
+  } catch {
+    // Autoplay policy may block un-interacted audio until first click
+  }
+}
+
+export function scheduleBrowserReminders(
+  activities: Activity[],
+  preferences?: UserPreferences
+): void {
   clearBrowserReminderTimers();
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
@@ -24,10 +44,19 @@ export function scheduleBrowserReminders(activities: Activity[]): void {
       const delay = new Date(rem.triggerAt).getTime() - now;
       if (delay > 0 && delay < MAX_SET_TIMEOUT_MS) {
         const timer = setTimeout(() => {
+          const useCustomOrSignatureAudio =
+            preferences?.notificationSound === 'custom' ||
+            preferences?.notificationSound === 'signature';
+
           new Notification(`${act.title} — ${rem.label}`, {
             body: `Due ${new Date(act.deadline).toLocaleString()}`,
             tag: `${act.id}-${rem.id}`,
+            silent: useCustomOrSignatureAudio,
           });
+
+          if (useCustomOrSignatureAudio) {
+            void playWebReminderSound(preferences);
+          }
         }, delay);
         activeTimers.push(timer);
       }

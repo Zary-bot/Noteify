@@ -96,12 +96,18 @@ export const ActivitySchema = z.object({
 });
 export type Activity = z.infer<typeof ActivitySchema>;
 
+export const NotificationSoundModeSchema = z.enum(['system', 'signature', 'custom']);
+export type NotificationSoundMode = z.infer<typeof NotificationSoundModeSchema>;
+
 export const UserPreferencesSchema = z.object({
   theme: z.enum(['light', 'dark', 'system']).default('system'),
   defaultDayReminder: z.boolean().default(true),
   defaultHourReminder: z.boolean().default(true),
   pushRemindersEnabled: z.boolean().default(true),
   emailRemindersEnabled: z.boolean().default(false),
+  notificationSound: NotificationSoundModeSchema.default('system'),
+  customSoundName: z.string().nullable().default(null),
+  customSoundUri: z.string().nullable().default(null),
 });
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
 
@@ -129,6 +135,9 @@ export const WorkspaceSnapshotSchema = z.object({
     defaultHourReminder: true,
     pushRemindersEnabled: true,
     emailRemindersEnabled: false,
+    notificationSound: 'system',
+    customSoundName: null,
+    customSoundUri: null,
   }),
 });
 export type WorkspaceSnapshot = z.infer<typeof WorkspaceSnapshotSchema>;
