@@ -49,7 +49,25 @@ export function LandingPageClient() {
     setQuickTitle('');
   };
 
-  const apkUrl = process.env.NEXT_PUBLIC_ANDROID_APK_URL || '/app';
+  const configuredApkUrl = process.env.NEXT_PUBLIC_ANDROID_APK_URL?.trim();
+  const [apkHref, setApkHref] = useState<string>(
+    configuredApkUrl && !configuredApkUrl.startsWith('/downloads/')
+      ? configuredApkUrl
+      : '/download'
+  );
+  const [isDirectLocalApk, setIsDirectLocalApk] = useState(false);
+
+  React.useEffect(() => {
+    fetch('/api/apk-status')
+      .then((res) => res.json())
+      .then((data: { localApkAvailable?: boolean; directApkUrl?: string | null }) => {
+        if (data.localApkAvailable && data.directApkUrl) {
+          setApkHref(data.directApkUrl);
+          setIsDirectLocalApk(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   return (
     <div>
@@ -285,14 +303,15 @@ export function LandingPageClient() {
               </p>
               <div style={{ marginTop: '1.6rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <a
-                  href={apkUrl}
+                  href={apkHref}
+                  download={isDirectLocalApk ? 'noteify-android.apk' : undefined}
                   id="download-android-apk-btn"
                   className="btn btn-primary"
                 >
                   <Download size={16} /> Download for Android
                 </a>
-                <Link href="/app" id="launch-synced-web-btn" className="btn btn-secondary">
-                  Launch Web App
+                <Link href="/download" id="all-install-options-btn" className="btn btn-secondary">
+                  All Download Options
                 </Link>
               </div>
             </div>
@@ -307,7 +326,9 @@ export function LandingPageClient() {
                     Expo React Native · Offline SQLite + Native Alarms
                   </span>
                 </div>
-                <span className="badge badge-coral">v2.0</span>
+                <Link href="/download" className="badge badge-coral">
+                  v2.0 · APK
+                </Link>
               </div>
 
               <div className="platform-card">

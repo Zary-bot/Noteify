@@ -8,6 +8,7 @@
     "dev:web": "pnpm --filter @noteify/web dev",
     "dev:mobile": "pnpm --filter @noteify/mobile start",
     "build": "pnpm --filter @noteify/shared build && pnpm --filter @noteify/web build && pnpm --filter @noteify/mobile build",
+    "build:apk": "pnpm --filter @noteify/mobile build:apk",
     "typecheck": "pnpm -r run typecheck",
     "lint": "pnpm -r run lint"
   },

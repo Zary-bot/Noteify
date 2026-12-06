@@ -2,6 +2,8 @@
 
 Noteify is an **offline-first, cloud-synced personal deadline desk** for **Android, iOS, and the Web**. Plan an activity once with rich Markdown notes, subtasks, priority levels, categories, `#tags`, and recurring schedules—and receive reliable device-local alarms alongside Cloud Push, Web Push, and Email reminders.
 
+> **Full Setup & Deployment Guide:** Read **[SETUP.md](./SETUP.md)** for step-by-step instructions on running the Website, testing the Mobile App with Expo Go, building standalone Android `.apk` releases (via GitHub Actions, EAS, or local CLI), and connecting Supabase.
+
 ---
 
 ## Monorepo Architecture
@@ -9,14 +11,16 @@ Noteify is an **offline-first, cloud-synced personal deadline desk** for **Andro
 ```text
 Noteify/
 ├── apps/
-│   ├── web/            # Next.js Website (Marketing & Download Page + Synced Web App & PWA)
+│   ├── web/            # Next.js Website (Landing, /download Hub + Synced Web Desk & PWA)
 │   └── mobile/         # Expo (React Native) Android & iOS App (SQLite + Local & Push Alarms)
 ├── packages/
 │   └── shared/         # @noteify/shared — Zod Schemas, Design Tokens, Recurrence & Sync Engine
-└── supabase/
-    ├── config.toml     # Local Supabase CLI Configuration
-    ├── migrations/     # PostgreSQL Schema, RLS Policies, Full-Text Search & Realtime
-    └── functions/      # Edge Functions (dispatch-reminders for Push & Email)
+├── supabase/
+│   ├── config.toml     # Local Supabase CLI Configuration
+│   ├── migrations/     # PostgreSQL Schema, RLS Policies, Full-Text Search & Realtime
+│   └── functions/      # Edge Functions (dispatch-reminders for Push & Email)
+├── .github/workflows/  # Monorepo CI (ci.yml) & Automated Android APK Releases (android-release.yml)
+└── SETUP.md            # Complete Web & Mobile Setup Guide
 ```
 
 ---

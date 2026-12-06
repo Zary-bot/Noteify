@@ -1,0 +1,48 @@
+name: Monorepo CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, Typecheck & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.21.0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint workspace packages
+        run: pnpm lint
+
+      - name: Typecheck workspace packages
+        run: pnpm typecheck
+
+      - name: Build @noteify/shared, @noteify/web, and @noteify/mobile
+        run: pnpm build
+
+      - name: Verify Expo Android Hermes JS bundle
+        working-directory: apps/mobile
+        run: npx expo export --platform android --output-dir /tmp/noteify-android-bundle
