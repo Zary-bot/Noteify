@@ -140,23 +140,26 @@ button {
   box-shadow: 0 4px 12px rgba(217, 119, 87, 0.28);
 }
 
-/* Buttons */
+/* Buttons — iOS-inspired fluid spring compression */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  border-radius: 10px;
+  border-radius: 11px;
   padding: 0.68rem 1.15rem;
   font-size: 0.9rem;
   font-weight: 600;
   border: 1px solid transparent;
-  transition: transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.15s ease,
+    background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
   white-space: nowrap;
+  user-select: none;
 }
 
 .btn:active {
-  transform: translateY(0);
+  transform: scale(0.955) !important;
+  opacity: 0.86;
 }
 
 .btn-primary {
@@ -219,17 +222,23 @@ button {
   width: 36px;
   height: 36px;
   padding: 0;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--text-secondary);
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.14s ease,
+    background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .btn-icon:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
   border-color: var(--border-strong);
+}
+
+.btn-icon:active {
+  transform: scale(0.9);
+  opacity: 0.84;
 }
 
 /* Badges & Chips */
@@ -739,17 +748,25 @@ button {
 }
 
 .filter-pill {
-  padding: 0.38rem 0.74rem;
+  padding: 0.38rem 0.78rem;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--text-secondary);
   font-size: 0.79rem;
   font-weight: 600;
+  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.14s ease,
+    background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .filter-pill:hover {
   border-color: var(--border-strong);
+}
+
+.filter-pill:active,
+.nav-item:active {
+  transform: scale(0.95);
+  opacity: 0.86;
 }
 
 .filter-pill.is-active {
@@ -758,24 +775,54 @@ button {
   color: var(--bg-canvas);
 }
 
-/* Activity Cards */
+/* Directional Tab & View Transitions (~220ms iOS-style slide + crossfade) */
+@keyframes iosSlideInRight {
+  from {
+    opacity: 0.28;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes iosSlideInLeft {
+  from {
+    opacity: 0.28;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.view-transition-right {
+  animation: iosSlideInRight 0.22s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.view-transition-left {
+  animation: iosSlideInLeft 0.22s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+/* Activity Cards — Clean Top-Right Overflow Menu + Bottom-Right Done Button */
 .activity-list {
   margin-top: 1.35rem;
   display: grid;
-  gap: 0.9rem;
+  gap: 0.95rem;
 }
 
 .activity-card {
+  position: relative;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 16px;
+  border-radius: 18px;
   padding: 1.25rem 1.35rem;
   box-shadow: var(--shadow-sm);
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 1rem;
-  align-items: start;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .activity-card:hover {
@@ -783,7 +830,142 @@ button {
 }
 
 .activity-card.is-completed {
-  opacity: 0.66;
+  opacity: 0.68;
+}
+
+.activity-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem;
+}
+
+.triple-dot-wrapper {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.triple-dot-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1), background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.triple-dot-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.triple-dot-btn:active {
+  transform: scale(0.88);
+}
+
+@keyframes iosPopoverSpring {
+  from {
+    opacity: 0;
+    transform: scale(0.84) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.ios-context-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 184px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+  transform-origin: top right;
+  animation: iosPopoverSpring 0.18s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.ios-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7rem 0.92rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: left;
+  transition: background-color 0.12s ease, transform 0.14s ease;
+}
+
+.ios-menu-item:hover {
+  background: var(--bg-hover);
+}
+
+.ios-menu-item:active {
+  transform: scale(0.98);
+}
+
+.ios-menu-item + .ios-menu-item {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ios-menu-item.is-danger {
+  color: var(--danger);
+}
+
+.ios-menu-item.is-danger:hover {
+  background: var(--danger-soft);
+}
+
+.activity-card-footer {
+  margin-top: 0.95rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.done-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.44rem 1rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  border: 1px solid var(--accent-sage);
+  background: var(--accent-sage-soft);
+  color: var(--accent-sage);
+  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.14s ease,
+    background-color 0.15s ease;
+}
+
+.done-pill-btn:hover {
+  transform: translateY(-1px);
+}
+
+.done-pill-btn:active {
+  transform: scale(0.93);
+  opacity: 0.86;
+}
+
+.done-pill-btn.is-undo {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
 }
 
 .check-circle {
@@ -797,7 +979,12 @@ button {
   place-items: center;
   padding: 0;
   color: #ffffff;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1), background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.check-circle:active {
+  transform: scale(0.9);
 }
 
 .check-circle:hover {
@@ -811,7 +998,7 @@ button {
 
 .activity-title {
   margin: 0;
-  font-size: 1.06rem;
+  font-size: 1.08rem;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -821,7 +1008,7 @@ button {
 }
 
 .activity-meta-row {
-  margin-top: 0.42rem;
+  margin-top: 0.48rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1169,14 +1356,5 @@ button {
   .form-row-2,
   .form-row-3 {
     grid-template-columns: 1fr;
-  }
-
-  .activity-card {
-    grid-template-columns: auto 1fr;
-  }
-
-  .card-actions {
-    grid-column: 2;
-    justify-content: flex-end;
   }
 }

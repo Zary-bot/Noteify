@@ -76,6 +76,8 @@ function migrateLegacyLocalStorageNotes(): WorkspaceSnapshot | null {
           }),
           completed: Boolean(item.completed),
           completedAt: item.completed ? now : null,
+          archived: false,
+          archivedAt: null,
           createdAt: now,
           updatedAt: now,
           deletedAt: null,

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   CATEGORY_SWATCHES,
@@ -16,18 +16,22 @@ import {
   toLocalDateKey,
 } from '@noteify/shared';
 import {
+  AlertCircle,
+  Archive,
+  ArchiveRestore,
   Bell,
   Calendar as CalendarIcon,
   Check,
   CheckCircle2,
   Clock,
-  AlertCircle,
   Edit3,
   Layers,
   Menu,
   Moon,
+  MoreVertical,
   Plus,
   Repeat,
+  RotateCcw,
   Search,
   Settings,
   Sun,
@@ -40,7 +44,17 @@ import { CalendarTimelineView } from './CalendarTimelineView';
 import { MarkdownView } from './MarkdownView';
 import { SettingsModal } from './SettingsModal';
 
-type ActiveSection = ActivityViewFilter | 'calendar';
+type ActiveSection = ActivityViewFilter | 'calendar' | 'archive';
+
+const SECTION_ORDER: ActiveSection[] = [
+  'upcoming',
+  'today',
+  'overdue',
+  'calendar',
+  'completed',
+  'all',
+  'archive',
+];
 
 export function WorkspaceApp() {
   const {
@@ -51,6 +65,7 @@ export function WorkspaceApp() {
     toggleQuickTheme,
     requestNotifications,
     toggleComplete,
+    toggleArchived,
     toggleSubtask,
     removeActivity,
     saveCategory,
@@ -60,12 +75,16 @@ export function WorkspaceApp() {
   } = useNoteify();
 
   const [section, setSection] = useState<ActiveSection>('upcoming');
+  const [transitionDir, setTransitionDir] = useState<'right' | 'left'>('right');
+  const prevSectionIndexRef = useRef(0);
+
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
   const [priorityFilter, setPriorityFilter] = useState<Priority | null>(null);
   const [sortBy, setSortBy] = useState<ActivitySortMode>('deadline');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [openMenuCardId, setOpenMenuCardId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingActivity, setEditingActivity] = useState<Activity | null>(null);
@@ -78,6 +97,40 @@ export function WorkspaceApp() {
 
   const [addingTag, setAddingTag] = useState(false);
   const [newTagName, setNewTagName] = useState('');
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Dismiss open triple-dot popover menu on outside click or Escape
+  useEffect(() => {
+    if (!openMenuCardId) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-card-menu-root]')) return;
+      setOpenMenuCardId(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuCardId(null);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenuCardId]);
+
+  const switchSection = (next: ActiveSection) => {
+    const nextIdx = SECTION_ORDER.indexOf(next);
+    const dir = nextIdx >= prevSectionIndexRef.current ? 'right' : 'left';
+    prevSectionIndexRef.current = nextIdx;
+    setTransitionDir(dir);
+    setSection(next);
+    setOpenMenuCardId(null);
+  };
 
   const activeCategories = useMemo(
     () => state.categories.filter((c) => !c.deletedAt),
@@ -92,29 +145,40 @@ export function WorkspaceApp() {
     [state.activities]
   );
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-
   // Counts for sidebar
   const counts = useMemo(() => {
     const todayKey = toLocalDateKey(new Date(nowMs).toISOString());
+    const unarchived = nonDeletedActivities.filter((a) => !a.archived);
     return {
-      upcoming: nonDeletedActivities.filter((a) => !a.completed).length,
-      today: nonDeletedActivities.filter(
+      upcoming: unarchived.filter((a) => !a.completed).length,
+      today: unarchived.filter(
         (a) => !a.completed && toLocalDateKey(a.deadline) === todayKey
       ).length,
-      overdue: nonDeletedActivities.filter(
+      overdue: unarchived.filter(
         (a) => !a.completed && new Date(a.deadline).getTime() < nowMs
       ).length,
-      completed: nonDeletedActivities.filter((a) => a.completed).length,
-      all: nonDeletedActivities.length,
+      completed: unarchived.filter((a) => a.completed).length,
+      all: unarchived.length,
+      archived: nonDeletedActivities.filter((a) => a.archived).length,
     };
   }, [nonDeletedActivities, nowMs]);
 
   const filteredActivities = useMemo(() => {
+    if (section === 'archive') {
+      const q = searchQuery.trim().toLowerCase();
+      return nonDeletedActivities
+        .filter((a) => a.archived)
+        .filter((a) => {
+          if (priorityFilter && a.priority !== priorityFilter) return false;
+          if (!q) return true;
+          return (
+            a.title.toLowerCase().includes(q) ||
+            a.richNotes.toLowerCase().includes(q)
+          );
+        })
+        .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    }
+
     const viewFilter: ActivityViewFilter =
       section === 'calendar' ? 'all' : section;
     return filterAndSortActivities(
@@ -199,12 +263,15 @@ export function WorkspaceApp() {
         return 'Completed';
       case 'all':
         return 'All activities & notes';
+      case 'archive':
+        return 'Archived activities';
     }
   }, [section, selectedCategoryId, selectedTagId, categoryMap, tagMap]);
 
+  const transitionKey = `${section}-${selectedCategoryId ?? 'none'}-${selectedTagId ?? 'none'}`;
+
   return (
     <div className="workspace-shell">
-      {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
@@ -259,7 +326,7 @@ export function WorkspaceApp() {
           <Plus size={17} /> Add activity
         </button>
 
-        {/* Smart Views */}
+        {/* Smart Desk Views */}
         <div>
           <div className="sidebar-group-label">Desk Views</div>
           <div className="nav-list">
@@ -283,7 +350,7 @@ export function WorkspaceApp() {
                   id={`nav-view-${item.id}`}
                   className={`nav-item ${active ? 'is-active' : ''}`}
                   onClick={() => {
-                    setSection(item.id);
+                    switchSection(item.id);
                     setSelectedCategoryId(null);
                     setSelectedTagId(null);
                     setSidebarOpen(false);
@@ -300,7 +367,7 @@ export function WorkspaceApp() {
           </div>
         </div>
 
-        {/* Categories */}
+        {/* Organize: Categories */}
         <div>
           <div className="sidebar-group-label">
             <span>Categories</span>
@@ -358,7 +425,7 @@ export function WorkspaceApp() {
             {activeCategories.map((cat) => {
               const active = selectedCategoryId === cat.id;
               const count = nonDeletedActivities.filter(
-                (a) => !a.completed && a.categoryId === cat.id
+                (a) => !a.completed && !a.archived && a.categoryId === cat.id
               ).length;
               return (
                 <div key={cat.id} style={{ display: 'flex', alignItems: 'center' }}>
@@ -368,7 +435,9 @@ export function WorkspaceApp() {
                     onClick={() => {
                       setSelectedCategoryId(active ? null : cat.id);
                       setSelectedTagId(null);
-                      if (section === 'calendar') setSection('all');
+                      if (section === 'calendar' || section === 'archive') {
+                        switchSection('all');
+                      }
                       setSidebarOpen(false);
                     }}
                   >
@@ -393,10 +462,10 @@ export function WorkspaceApp() {
           </div>
         </div>
 
-        {/* Tags */}
+        {/* Organize: Tags & Archive */}
         <div>
           <div className="sidebar-group-label">
-            <span>Tags</span>
+            <span>Tags & Archive</span>
             <button
               type="button"
               id="add-tag-toggle"
@@ -424,7 +493,7 @@ export function WorkspaceApp() {
             </form>
           )}
 
-          <div className="pill-row" style={{ padding: '0 0.35rem' }}>
+          <div className="pill-row" style={{ padding: '0 0.35rem', marginBottom: '0.65rem' }}>
             {activeTags.map((tag) => {
               const active = selectedTagId === tag.id;
               return (
@@ -439,7 +508,9 @@ export function WorkspaceApp() {
                     onClick={() => {
                       setSelectedTagId(active ? null : tag.id);
                       setSelectedCategoryId(null);
-                      if (section === 'calendar') setSection('all');
+                      if (section === 'calendar' || section === 'archive') {
+                        switchSection('all');
+                      }
                       setSidebarOpen(false);
                     }}
                   >
@@ -463,6 +534,28 @@ export function WorkspaceApp() {
               );
             })}
           </div>
+
+          <button
+            type="button"
+            id="nav-organize-archive"
+            className={`nav-item ${
+              section === 'archive' && !selectedCategoryId && !selectedTagId
+                ? 'is-active'
+                : ''
+            }`}
+            onClick={() => {
+              switchSection('archive');
+              setSelectedCategoryId(null);
+              setSelectedTagId(null);
+              setSidebarOpen(false);
+            }}
+          >
+            <span className="nav-item-left">
+              <Archive size={15} />
+              <span>Archived</span>
+            </span>
+            <span className="nav-count">{counts.archived}</span>
+          </button>
         </div>
 
         {/* Account & Offline Sync Footer */}
@@ -523,10 +616,14 @@ export function WorkspaceApp() {
 
         <header className="workspace-header">
           <div>
-            <p className="eyebrow">Personal deadline desk</p>
+            <p className="eyebrow">
+              {section === 'archive' ? 'Organize · Archive' : 'Personal deadline desk'}
+            </p>
             <h1 className="workspace-title">{headingLabel}</h1>
             <p className="workspace-subtitle">
-              {counts.upcoming === 0
+              {section === 'archive'
+                ? `${counts.archived} archived ${counts.archived === 1 ? 'activity' : 'activities'} · alarms paused`
+                : counts.upcoming === 0
                 ? 'Nothing active scheduled right now'
                 : `${counts.upcoming} active ${counts.upcoming === 1 ? 'activity' : 'activities'} · ${counts.today} due today`}
             </p>
@@ -586,122 +683,200 @@ export function WorkspaceApp() {
               })}
             </div>
 
-            <select
-              id="workspace-sort-select"
-              className="select"
-              style={{ width: 'auto' }}
-              aria-label="Sort activities"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as ActivitySortMode)}
-            >
-              <option value="deadline">Sort: Deadline</option>
-              <option value="priority">Sort: Priority</option>
-              <option value="updated">Sort: Recently updated</option>
-            </select>
+            {section !== 'archive' && (
+              <select
+                id="workspace-sort-select"
+                className="select"
+                style={{ width: 'auto' }}
+                aria-label="Sort activities"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as ActivitySortMode)}
+              >
+                <option value="deadline">Sort: Deadline</option>
+                <option value="priority">Sort: Priority</option>
+                <option value="updated">Sort: Recently updated</option>
+              </select>
+            )}
           </div>
         )}
 
-        {/* Calendar & Timeline Mode vs List Mode */}
-        {section === 'calendar' ? (
-          <CalendarTimelineView
-            activities={nonDeletedActivities}
-            onSelectEdit={openEditModal}
-            onToggleComplete={(id) => void toggleComplete(id)}
-            onQuickAddDate={(dateKey) => openNewModal(dateKey)}
-          />
-        ) : filteredActivities.length === 0 ? (
-          <section className="empty-desk">
-            <span className="badge badge-coral">01 · Quiet Desk</span>
-            <h2>Make room for what matters.</h2>
-            <p>
-              {searchQuery || priorityFilter || selectedCategoryId || selectedTagId
-                ? 'No activities match your current search or filter.'
-                : 'Plan your first deadline, attach Markdown notes or subtasks, and let Noteify remind you ahead of time.'}
-            </p>
-            <button
-              type="button"
-              id="empty-state-add-btn"
-              className="btn btn-primary"
-              onClick={() => openNewModal(null)}
-            >
-              <Plus size={16} /> Add your first activity
-            </button>
-          </section>
-        ) : (
-          <section className="activity-list" aria-live="polite">
-            {filteredActivities.map((act) => {
-              const rel = formatRelativeDeadline(act.deadline, nowMs);
-              const cat = act.categoryId ? categoryMap.get(act.categoryId) : null;
-              const recLabel = formatRecurrenceLabel(act.recurrenceRule);
-              const activeReminders = act.reminders.filter((r) => r.enabled);
-              const doneSubtasks = act.subtasks.filter((s) => s.completed).length;
-
-              const priorityBadgeClass =
-                act.priority === 'urgent'
-                  ? 'badge-coral'
-                  : act.priority === 'high'
-                  ? 'badge-amber'
-                  : act.priority === 'medium'
-                  ? 'badge-sage'
-                  : 'badge-muted';
-
-              return (
-                <article
-                  key={act.id}
-                  className={`activity-card ${act.completed ? 'is-completed' : ''}`}
+        {/* Animated View Container */}
+        <div
+          key={transitionKey}
+          className={
+            transitionDir === 'right'
+              ? 'view-transition-right'
+              : 'view-transition-left'
+          }
+        >
+          {section === 'calendar' ? (
+            <CalendarTimelineView
+              activities={nonDeletedActivities.filter((a) => !a.archived)}
+              onSelectEdit={openEditModal}
+              onToggleComplete={(id) => void toggleComplete(id)}
+              onQuickAddDate={(dateKey) => openNewModal(dateKey)}
+            />
+          ) : filteredActivities.length === 0 ? (
+            <section className="empty-desk">
+              <span className="badge badge-coral">
+                {section === 'archive' ? 'Archive Empty' : '01 · Quiet Desk'}
+              </span>
+              <h2>
+                {section === 'archive'
+                  ? 'No archived activities yet.'
+                  : 'Make room for what matters.'}
+              </h2>
+              <p>
+                {section === 'archive'
+                  ? 'Click the top-right ⋮ menu on any activity card and choose Archive to tuck it away here.'
+                  : searchQuery || priorityFilter || selectedCategoryId || selectedTagId
+                  ? 'No activities match your current search or filter.'
+                  : 'Plan your first deadline, attach Markdown notes or subtasks, and let Noteify remind you ahead of time.'}
+              </p>
+              {section !== 'archive' && (
+                <button
+                  type="button"
+                  id="empty-state-add-btn"
+                  className="btn btn-primary"
+                  onClick={() => openNewModal(null)}
                 >
-                  <button
-                    type="button"
-                    className={`check-circle ${act.completed ? 'is-checked' : ''}`}
-                    aria-label={act.completed ? 'Mark incomplete' : 'Mark complete'}
-                    onClick={() => void toggleComplete(act.id)}
+                  <Plus size={16} /> Add your first activity
+                </button>
+              )}
+            </section>
+          ) : (
+            <section className="activity-list" aria-live="polite">
+              {filteredActivities.map((act) => {
+                const rel = formatRelativeDeadline(act.deadline, nowMs);
+                const cat = act.categoryId ? categoryMap.get(act.categoryId) : null;
+                const recLabel = formatRecurrenceLabel(act.recurrenceRule);
+                const activeReminders = act.reminders.filter((r) => r.enabled);
+                const doneSubtasks = act.subtasks.filter((s) => s.completed).length;
+                const menuOpen = openMenuCardId === act.id;
+
+                const priorityBadgeClass =
+                  act.priority === 'urgent'
+                    ? 'badge-coral'
+                    : act.priority === 'high'
+                    ? 'badge-amber'
+                    : act.priority === 'medium'
+                    ? 'badge-sage'
+                    : 'badge-muted';
+
+                return (
+                  <article
+                    key={act.id}
+                    className={`activity-card ${act.completed ? 'is-completed' : ''}`}
                   >
-                    {act.completed && <Check size={14} />}
-                  </button>
+                    {/* Top Row: Title + Date/Meta on Left, Triple-Dot Popover Menu on Top-Right */}
+                    <div className="activity-card-top">
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <h3 className="activity-title">{act.title}</h3>
 
-                  <div style={{ minWidth: 0 }}>
-                    <h3 className="activity-title">{act.title}</h3>
-
-                    <div className="activity-meta-row">
-                      <span className="deadline-stamp">
-                        {formatDeadlineDisplay(act.deadline)}
-                      </span>
-                      {!act.completed && (
-                        <span
-                          className={`badge ${
-                            rel.isOverdue
-                              ? 'badge-danger'
-                              : rel.isDueSoon
-                              ? 'badge-coral'
-                              : 'badge-muted'
-                          }`}
-                        >
-                          {rel.text}
-                        </span>
-                      )}
-                      <span className={`badge ${priorityBadgeClass}`}>
-                        {PRIORITY_META[act.priority].label}
-                      </span>
-                      {cat && (
-                        <span className="badge badge-muted">
-                          <span className="dot" style={{ background: cat.color }} />
-                          {cat.name}
-                        </span>
-                      )}
-                      {recLabel && (
-                        <span className="badge badge-sage">
-                          <Repeat size={11} /> {recLabel}
-                        </span>
-                      )}
-                      {act.tagIds.map((tid) => {
-                        const tag = tagMap.get(tid);
-                        if (!tag) return null;
-                        return (
-                          <span key={tid} className="badge badge-muted mono-text">
-                            #{tag.name}
+                        <div className="activity-meta-row">
+                          <span className="deadline-stamp">
+                            {formatDeadlineDisplay(act.deadline)}
                           </span>
-                        );
-                      })}
+                          {!act.completed && !act.archived && (
+                            <span
+                              className={`badge ${
+                                rel.isOverdue
+                                  ? 'badge-danger'
+                                  : rel.isDueSoon
+                                  ? 'badge-coral'
+                                  : 'badge-muted'
+                              }`}
+                            >
+                              {rel.text}
+                            </span>
+                          )}
+                          <span className={`badge ${priorityBadgeClass}`}>
+                            {PRIORITY_META[act.priority].label}
+                          </span>
+                          {cat && (
+                            <span className="badge badge-muted">
+                              <span className="dot" style={{ background: cat.color }} />
+                              {cat.name}
+                            </span>
+                          )}
+                          {recLabel && (
+                            <span className="badge badge-sage">
+                              <Repeat size={11} /> {recLabel}
+                            </span>
+                          )}
+                          {act.tagIds.map((tid) => {
+                            const tag = tagMap.get(tid);
+                            if (!tag) return null;
+                            return (
+                              <span key={tid} className="badge badge-muted mono-text">
+                                #{tag.name}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="triple-dot-wrapper" data-card-menu-root>
+                        <button
+                          type="button"
+                          id={`card-menu-trigger-${act.id}`}
+                          className="triple-dot-btn"
+                          aria-label={`More options for ${act.title}`}
+                          aria-expanded={menuOpen}
+                          onClick={() =>
+                            setOpenMenuCardId((curr) => (curr === act.id ? null : act.id))
+                          }
+                        >
+                          <MoreVertical size={17} />
+                        </button>
+
+                        {menuOpen && (
+                          <div className="ios-context-menu" role="menu">
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="ios-menu-item"
+                              onClick={() => {
+                                setOpenMenuCardId(null);
+                                openEditModal(act);
+                              }}
+                            >
+                              <span>Edit</span>
+                              <Edit3 size={14} />
+                            </button>
+
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="ios-menu-item"
+                              onClick={() => {
+                                setOpenMenuCardId(null);
+                                void toggleArchived(act.id);
+                              }}
+                            >
+                              <span>{act.archived ? 'Unarchive' : 'Archive'}</span>
+                              {act.archived ? (
+                                <ArchiveRestore size={14} />
+                              ) : (
+                                <Archive size={14} />
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="ios-menu-item is-danger"
+                              onClick={() => {
+                                setOpenMenuCardId(null);
+                                void removeActivity(act.id);
+                              }}
+                            >
+                              <span>Delete</span>
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     {act.richNotes && <MarkdownView content={act.richNotes} />}
@@ -727,7 +902,7 @@ export function WorkspaceApp() {
                       </div>
                     )}
 
-                    {activeReminders.length > 0 && (
+                    {activeReminders.length > 0 && !act.archived && (
                       <div className="reminders-line">
                         <Bell size={13} />
                         <span>
@@ -735,33 +910,42 @@ export function WorkspaceApp() {
                         </span>
                       </div>
                     )}
-                  </div>
 
-                  <div className="card-actions">
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      title="Edit activity"
-                      aria-label={`Edit ${act.title}`}
-                      onClick={() => openEditModal(act)}
-                    >
-                      <Edit3 size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      title="Delete activity"
-                      aria-label={`Delete ${act.title}`}
-                      onClick={() => void removeActivity(act.id)}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </section>
-        )}
+                    {/* Bottom Row: Single Clean "Done" (or "Undo" / "Unarchive") Pill */}
+                    <div className="activity-card-footer">
+                      {act.archived ? (
+                        <button
+                          type="button"
+                          className="done-pill-btn"
+                          onClick={() => void toggleArchived(act.id)}
+                        >
+                          <ArchiveRestore size={14} /> Unarchive
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          id={`card-done-btn-${act.id}`}
+                          className={`done-pill-btn ${act.completed ? 'is-undo' : ''}`}
+                          onClick={() => void toggleComplete(act.id)}
+                        >
+                          {act.completed ? (
+                            <>
+                              <RotateCcw size={13} /> Undo
+                            </>
+                          ) : (
+                            <>
+                              <Check size={14} /> Done
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </section>
+          )}
+        </div>
       </main>
 
       <ActivityEditorModal

@@ -76,6 +76,8 @@ create table if not exists public.activities (
   recurrence_rule jsonb,
   completed boolean not null default false,
   completed_at timestamptz,
+  archived boolean not null default false,
+  archived_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   deleted_at timestamptz,

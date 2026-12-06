@@ -1,18 +1,34 @@
 import React, { useState } from 'react';
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import { CATEGORY_SWATCHES } from '@noteify/shared';
+import {
+  CATEGORY_SWATCHES,
+  type Activity,
+  formatDeadlineDisplay,
+} from '@noteify/shared';
 import { useMobileNoteify } from '../context/MobileNoteifyProvider';
+import { IosCardOverflowMenu, SpringPressable } from '../components/IosMotion';
 
-export function OrganizeScreen() {
-  const { state, palette, saveCategory, removeCategory, saveTag, removeTag } =
-    useMobileNoteify();
+interface OrganizeScreenProps {
+  onEdit?: (activity: Activity) => void;
+}
+
+export function OrganizeScreen({ onEdit }: OrganizeScreenProps) {
+  const {
+    state,
+    palette,
+    saveCategory,
+    removeCategory,
+    saveTag,
+    removeTag,
+    toggleArchived,
+    removeActivity,
+  } = useMobileNoteify();
 
   const [catName, setCatName] = useState('');
   const [catColor, setCatColor] = useState<string>(CATEGORY_SWATCHES[0]);
@@ -20,7 +36,12 @@ export function OrganizeScreen() {
 
   const categories = state.categories.filter((c) => !c.deletedAt);
   const tags = state.tags.filter((t) => !t.deletedAt);
-  const activeActivities = state.activities.filter((a) => !a.deletedAt && !a.completed);
+  const activeActivities = state.activities.filter(
+    (a) => !a.deletedAt && !a.completed && !a.archived
+  );
+  const archivedActivities = state.activities
+    .filter((a) => !a.deletedAt && a.archived)
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 
   const handleAddCategory = async () => {
     if (!catName.trim()) return;
@@ -42,7 +63,7 @@ export function OrganizeScreen() {
     >
       <Text style={[styles.eyebrow, { color: palette.accentCoral }]}>STRUCTURE</Text>
       <Text style={[styles.heading, { color: palette.textPrimary }]}>
-        Categories & Tags
+        Organize & Archive
       </Text>
 
       {/* Categories Section */}
@@ -71,18 +92,21 @@ export function OrganizeScreen() {
               },
             ]}
           />
-          <Pressable
+          <SpringPressable
+            haptic="light"
             onPress={() => void handleAddCategory()}
             style={[styles.addBtn, { backgroundColor: palette.accentCoral }]}
           >
             <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>Add</Text>
-          </Pressable>
+          </SpringPressable>
         </View>
 
         <View style={styles.swatchRow}>
           {CATEGORY_SWATCHES.map((swatch) => (
-            <Pressable
+            <SpringPressable
               key={swatch}
+              haptic="selection"
+              scaleTo={0.9}
               onPress={() => setCatColor(swatch)}
               style={[
                 styles.swatch,
@@ -92,7 +116,9 @@ export function OrganizeScreen() {
                     catColor === swatch ? palette.textPrimary : 'transparent',
                 },
               ]}
-            />
+            >
+              <View />
+            </SpringPressable>
           ))}
         </View>
 
@@ -119,11 +145,14 @@ export function OrganizeScreen() {
                   ({count})
                 </Text>
               </View>
-              <Pressable onPress={() => void removeCategory(cat.id)}>
+              <SpringPressable
+                haptic="medium"
+                onPress={() => void removeCategory(cat.id)}
+              >
                 <Text style={{ fontSize: 12, color: palette.danger, fontWeight: '600' }}>
                   Remove
                 </Text>
-              </Pressable>
+              </SpringPressable>
             </View>
           );
         })}
@@ -153,21 +182,21 @@ export function OrganizeScreen() {
               },
             ]}
           />
-          <Pressable
+          <SpringPressable
+            haptic="light"
             onPress={() => void handleAddTag()}
             style={[styles.addBtn, { backgroundColor: palette.accentSage }]}
           >
             <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>
               + Tag
             </Text>
-          </Pressable>
+          </SpringPressable>
         </View>
 
         <View style={styles.tagGrid}>
           {tags.map((tag) => (
-            <Pressable
+            <View
               key={tag.id}
-              onLongPress={() => void removeTag(tag.id)}
               style={[
                 styles.tagChip,
                 {
@@ -179,12 +208,115 @@ export function OrganizeScreen() {
               <Text style={{ fontSize: 13, fontWeight: '600', color: palette.textSecondary }}>
                 #{tag.name}
               </Text>
-              <Pressable onPress={() => void removeTag(tag.id)}>
-                <Text style={{ fontSize: 13, color: palette.textMuted }}>×</Text>
-              </Pressable>
-            </Pressable>
+              <SpringPressable
+                haptic="medium"
+                scaleTo={0.85}
+                onPress={() => void removeTag(tag.id)}
+              >
+                <Text style={{ fontSize: 14, color: palette.textMuted }}>×</Text>
+              </SpringPressable>
+            </View>
           ))}
         </View>
+      </View>
+
+      {/* Archived Activities Section */}
+      <View
+        style={[
+          styles.sectionCard,
+          { backgroundColor: palette.bgSurface, borderColor: palette.borderSubtle },
+        ]}
+      >
+        <View style={styles.archiveHeader}>
+          <Text style={[styles.sectionTitle, { color: palette.textPrimary, marginBottom: 0 }]}>
+            Archived Activities
+          </Text>
+          <View style={[styles.countPill, { backgroundColor: palette.bgSubtle }]}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: palette.textSecondary }}>
+              {archivedActivities.length}
+            </Text>
+          </View>
+        </View>
+
+        <Text style={{ fontSize: 12.5, color: palette.textMuted, marginBottom: 8 }}>
+          Archived items stay tucked away here with their alarms paused until you
+          unarchive them.
+        </Text>
+
+        {archivedActivities.length === 0 ? (
+          <View
+            style={[
+              styles.emptyArchiveBox,
+              {
+                backgroundColor: palette.bgElevated,
+                borderColor: palette.borderSubtle,
+              },
+            ]}
+          >
+            <Text style={{ fontSize: 13, color: palette.textMuted }}>
+              No archived activities yet. Tap ⋮ → Archive on any card to move it here.
+            </Text>
+          </View>
+        ) : (
+          archivedActivities.map((act) => (
+            <View
+              key={act.id}
+              style={[
+                styles.archivedRow,
+                {
+                  backgroundColor: palette.bgElevated,
+                  borderColor: palette.borderSubtle,
+                },
+              ]}
+            >
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text
+                  style={{
+                    fontSize: 14.5,
+                    fontWeight: '700',
+                    color: palette.textPrimary,
+                  }}
+                >
+                  {act.title}
+                </Text>
+                <Text style={{ fontSize: 12, color: palette.textMuted, marginTop: 2 }}>
+                  Due {formatDeadlineDisplay(act.deadline)}
+                </Text>
+              </View>
+
+              <SpringPressable
+                haptic="light"
+                scaleTo={0.94}
+                onPress={() => void toggleArchived(act.id)}
+                style={[
+                  styles.unarchiveBtn,
+                  {
+                    backgroundColor: palette.accentSageSoft,
+                    borderColor: palette.accentSage,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '700',
+                    color: palette.accentSage,
+                  }}
+                >
+                  Unarchive
+                </Text>
+              </SpringPressable>
+
+              <IosCardOverflowMenu
+                palette={palette}
+                isArchived
+                onEdit={() => onEdit?.(act)}
+                onArchiveToggle={() => void toggleArchived(act.id)}
+                onDelete={() => void removeActivity(act.id)}
+              />
+            </View>
+          ))
+        )}
       </View>
     </ScrollView>
   );
@@ -206,7 +338,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   addBtn: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
     justifyContent: 'center',
     borderRadius: 10,
   },
@@ -217,13 +350,45 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 11,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   tagGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   tagChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  archiveHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  countPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  emptyArchiveBox: {
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 4,
+  },
+  archivedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 13,
+    borderWidth: 1,
+    marginTop: 8,
+  },
+  unarchiveBtn: {
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 999,

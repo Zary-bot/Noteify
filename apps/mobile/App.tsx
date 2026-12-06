@@ -1,5 +1,12 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type { Activity } from '@noteify/shared';
@@ -7,6 +14,7 @@ import {
   MobileNoteifyProvider,
   useMobileNoteify,
 } from './src/context/MobileNoteifyProvider';
+import { SpringPressable } from './src/components/IosMotion';
 import { ActivityEditorSheet } from './src/screens/ActivityEditorSheet';
 import { AuthSheet } from './src/screens/AuthSheet';
 import { CalendarScreen } from './src/screens/CalendarScreen';
@@ -16,14 +24,75 @@ import { UpcomingScreen } from './src/screens/UpcomingScreen';
 
 type MobileTab = 'upcoming' | 'calendar' | 'organize' | 'settings';
 
+const TABS: Array<{ id: MobileTab; label: string }> = [
+  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'calendar', label: 'Calendar' },
+  { id: 'organize', label: 'Organize' },
+  { id: 'settings', label: 'Settings' },
+];
+
 function MobileShell() {
   const { palette } = useMobileNoteify();
 
   const [tab, setTab] = useState<MobileTab>('upcoming');
+  const [tabBarWidth, setTabBarWidth] = useState(0);
+
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<Activity | null>(null);
   const [initialDateKey, setInitialDateKey] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+
+  const prevTabIndex = useRef(0);
+  const screenSlideX = useRef(new Animated.Value(0)).current;
+  const screenOpacity = useRef(new Animated.Value(1)).current;
+  const indicatorIndex = useRef(new Animated.Value(0)).current;
+
+  const handleSelectTab = (nextTab: MobileTab) => {
+    const nextIdx = TABS.findIndex((t) => t.id === nextTab);
+    if (nextIdx === prevTabIndex.current) return;
+
+    const direction = nextIdx > prevTabIndex.current ? 1 : -1;
+    prevTabIndex.current = nextIdx;
+    setTab(nextTab);
+
+    // 1. Directional slide + smooth crossfade (~220ms)
+    screenSlideX.setValue(direction * 22);
+    screenOpacity.setValue(0.28);
+    Animated.parallel([
+      Animated.timing(screenSlideX, {
+        toValue: 0,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(screenOpacity, {
+        toValue: 1,
+        duration: 200,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      // 2. Fluid iOS spring on sliding bottom tab indicator bar
+      Animated.spring(indicatorIndex, {
+        toValue: nextIdx,
+        friction: 8,
+        tension: 220,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
+  const handleTabBarLayout = (e: LayoutChangeEvent) => {
+    setTabBarWidth(e.nativeEvent.layout.width);
+  };
+
+  const slotWidth = tabBarWidth > 0 ? tabBarWidth / TABS.length : 0;
+  const indicatorWidth = 28;
+  const indicatorTranslateX = indicatorIndex.interpolate({
+    inputRange: [0, 1, 2, 3],
+    outputRange: [0, 1, 2, 3].map(
+      (i) => i * slotWidth + Math.max(0, (slotWidth - indicatorWidth) / 2)
+    ),
+  });
 
   const openCreate = (dateKey: string | null = null) => {
     setEditingItem(null);
@@ -42,32 +111,47 @@ function MobileShell() {
       <StatusBar style={palette.mode === 'dark' ? 'light' : 'dark'} />
 
       <View style={styles.body}>
-        {tab === 'upcoming' && (
-          <UpcomingScreen onEdit={openEdit} onAdd={() => openCreate(null)} />
-        )}
-        {tab === 'calendar' && (
-          <CalendarScreen
-            onEdit={openEdit}
-            onAddForDate={(dateKey) => openCreate(dateKey)}
-          />
-        )}
-        {tab === 'organize' && <OrganizeScreen />}
-        {tab === 'settings' && <SettingsScreen onOpenAuth={() => setAuthOpen(true)} />}
+        <Animated.View
+          style={{
+            flex: 1,
+            opacity: screenOpacity,
+            transform: [{ translateX: screenSlideX }],
+          }}
+        >
+          {tab === 'upcoming' && (
+            <UpcomingScreen onEdit={openEdit} onAdd={() => openCreate(null)} />
+          )}
+          {tab === 'calendar' && (
+            <CalendarScreen
+              onEdit={openEdit}
+              onAddForDate={(dateKey) => openCreate(dateKey)}
+            />
+          )}
+          {tab === 'organize' && <OrganizeScreen onEdit={openEdit} />}
+          {tab === 'settings' && (
+            <SettingsScreen onOpenAuth={() => setAuthOpen(true)} />
+          )}
+        </Animated.View>
 
-        {/* Floating Quick-Add Action Button */}
+        {/* Floating iOS-Spring Quick-Add Action Button */}
         {(tab === 'upcoming' || tab === 'calendar') && (
-          <Pressable
-            accessibilityLabel="Add new activity"
-            onPress={() => openCreate(null)}
-            style={[styles.fab, { backgroundColor: palette.accentCoral }]}
-          >
-            <Text style={styles.fabText}>+</Text>
-          </Pressable>
+          <View style={styles.fabContainer}>
+            <SpringPressable
+              accessibilityLabel="Add new activity"
+              haptic="medium"
+              scaleTo={0.9}
+              onPress={() => openCreate(null)}
+              style={[styles.fab, { backgroundColor: palette.accentCoral }]}
+            >
+              <Text style={styles.fabText}>+</Text>
+            </SpringPressable>
+          </View>
         )}
       </View>
 
-      {/* Bottom Editorial Tab Bar */}
+      {/* Bottom Editorial Tab Bar with Animated Sliding Indicator */}
       <View
+        onLayout={handleTabBarLayout}
         style={[
           styles.tabBar,
           {
@@ -76,39 +160,40 @@ function MobileShell() {
           },
         ]}
       >
-        {(
-          [
-            { id: 'upcoming', label: 'Upcoming' },
-            { id: 'calendar', label: 'Calendar' },
-            { id: 'organize', label: 'Organize' },
-            { id: 'settings', label: 'Settings' },
-          ] as const
-        ).map((item) => {
+        {slotWidth > 0 && (
+          <Animated.View
+            style={[
+              styles.slidingIndicator,
+              {
+                width: indicatorWidth,
+                backgroundColor: palette.accentCoral,
+                transform: [{ translateX: indicatorTranslateX }],
+              },
+            ]}
+          />
+        )}
+
+        {TABS.map((item) => {
           const active = tab === item.id;
           return (
-            <Pressable
-              key={item.id}
-              onPress={() => setTab(item.id)}
-              style={styles.tabItem}
-            >
-              <View
-                style={[
-                  styles.tabIndicator,
-                  {
-                    backgroundColor: active ? palette.accentCoral : 'transparent',
-                  },
-                ]}
-              />
-              <Text
-                style={{
-                  fontSize: 12.5,
-                  fontWeight: active ? '700' : '500',
-                  color: active ? palette.accentCoral : palette.textMuted,
-                }}
+            <View key={item.id} style={styles.tabSlot}>
+              <SpringPressable
+                haptic="selection"
+                scaleTo={0.91}
+                onPress={() => handleSelectTab(item.id)}
+                style={styles.tabItem}
               >
-                {item.label}
-              </Text>
-            </Pressable>
+                <Text
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: active ? '700' : '500',
+                    color: active ? palette.accentCoral : palette.textMuted,
+                  }}
+                >
+                  {item.label}
+                </Text>
+              </SpringPressable>
+            </View>
           );
         })}
       </View>
@@ -137,38 +222,46 @@ export default function App() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  body: { flex: 1 },
-  fab: {
+  body: { flex: 1, overflow: 'hidden' },
+  fabContainer: {
     position: 'absolute',
     right: 20,
     bottom: 20,
+  },
+  fab: {
     width: 54,
     height: 54,
-    borderRadius: 16,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 4,
+    elevation: 5,
     shadowColor: '#272522',
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
   },
   fabText: { color: '#FFFFFF', fontSize: 28, fontWeight: '600', lineHeight: 30 },
   tabBar: {
+    position: 'relative',
     flexDirection: 'row',
-    borderTopWidth: 1,
-    paddingBottom: 6,
-    paddingTop: 4,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingBottom: 8,
+    paddingTop: 10,
+  },
+  slidingIndicator: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    height: 3,
+    borderBottomLeftRadius: 3,
+    borderBottomRightRadius: 3,
+  },
+  tabSlot: {
+    flex: 1,
   },
   tabItem: {
-    flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: 6,
-    gap: 4,
-  },
-  tabIndicator: {
-    width: 22,
-    height: 3,
-    borderRadius: 2,
   },
 });

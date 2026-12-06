@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Switch,
@@ -11,6 +10,7 @@ import {
 import * as DocumentPicker from 'expo-document-picker';
 import type { NotificationSoundMode, ThemeMode } from '@noteify/shared';
 import { useMobileNoteify } from '../context/MobileNoteifyProvider';
+import { SpringPressable } from '../components/IosMotion';
 import {
   openAndroidSystemSoundPicker,
   triggerImmediateTestNotification,
@@ -87,20 +87,22 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
               Signed in as {user.email} · Status: {state.syncStatus}
             </Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Pressable
+              <SpringPressable
+                haptic="light"
                 onPress={() => void syncNow()}
                 style={[styles.btn, { backgroundColor: palette.accentSage }]}
               >
                 <Text style={styles.btnWhiteText}>Sync now</Text>
-              </Pressable>
-              <Pressable
+              </SpringPressable>
+              <SpringPressable
+                haptic="medium"
                 onPress={() => void signOut()}
                 style={[styles.btn, { backgroundColor: palette.dangerSoft }]}
               >
                 <Text style={{ color: palette.danger, fontWeight: '700', fontSize: 13 }}>
                   Sign out
                 </Text>
-              </Pressable>
+              </SpringPressable>
             </View>
           </>
         ) : (
@@ -120,7 +122,8 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
                 ? ' (Set EXPO_PUBLIC_SUPABASE_URL in .env to enable live cloud sync.)'
                 : ''}
             </Text>
-            <Pressable
+            <SpringPressable
+              haptic="light"
               onPress={onOpenAuth}
               style={[
                 styles.btn,
@@ -128,7 +131,7 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
               ]}
             >
               <Text style={styles.btnWhiteText}>Sign in or Create Account</Text>
-            </Pressable>
+            </SpringPressable>
           </>
         )}
       </View>
@@ -145,27 +148,30 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
           {(['light', 'dark', 'system'] as ThemeMode[]).map((mode) => {
             const active = state.preferences.theme === mode;
             return (
-              <Pressable
-                key={mode}
-                onPress={() => void setThemeMode(mode)}
-                style={[
-                  styles.themePill,
-                  {
-                    backgroundColor: active ? palette.textPrimary : palette.bgElevated,
-                    borderColor: active ? palette.textPrimary : palette.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={{
-                    fontSize: 12.5,
-                    fontWeight: '600',
-                    color: active ? palette.bgCanvas : palette.textSecondary,
-                  }}
+              <View key={mode} style={{ flex: 1 }}>
+                <SpringPressable
+                  haptic="selection"
+                  scaleTo={0.94}
+                  onPress={() => void setThemeMode(mode)}
+                  style={[
+                    styles.themePill,
+                    {
+                      backgroundColor: active ? palette.textPrimary : palette.bgElevated,
+                      borderColor: active ? palette.textPrimary : palette.borderSubtle,
+                    },
+                  ]}
                 >
-                  {mode === 'light' ? 'Light' : mode === 'dark' ? 'Dark' : 'System'}
-                </Text>
-              </Pressable>
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: '600',
+                      color: active ? palette.bgCanvas : palette.textSecondary,
+                    }}
+                  >
+                    {mode === 'light' ? 'Light' : mode === 'dark' ? 'Dark' : 'System'}
+                  </Text>
+                </SpringPressable>
+              </View>
             );
           })}
         </View>
@@ -188,12 +194,13 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
               audio file
             </Text>
           </View>
-          <Pressable
+          <SpringPressable
+            haptic="light"
             onPress={() => void triggerImmediateTestNotification(state.preferences)}
             style={[styles.btn, { backgroundColor: palette.accentSage }]}
           >
             <Text style={styles.btnWhiteText}>Test Sound</Text>
-          </Pressable>
+          </SpringPressable>
         </View>
 
         <View style={styles.soundModeStack}>
@@ -220,8 +227,10 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
           ).map((item) => {
             const active = state.preferences.notificationSound === item.id;
             return (
-              <Pressable
+              <SpringPressable
                 key={item.id}
+                haptic="selection"
+                scaleTo={0.97}
                 onPress={() => {
                   if (item.id === 'custom' && !state.preferences.customSoundUri) {
                     void handlePickCustomSoundFile();
@@ -259,13 +268,14 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
                 >
                   {active ? '●' : '○'}
                 </Text>
-              </Pressable>
+              </SpringPressable>
             );
           })}
         </View>
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-          <Pressable
+          <SpringPressable
+            haptic="light"
             onPress={() => void handlePickCustomSoundFile()}
             style={[
               styles.secondaryBtn,
@@ -278,10 +288,11 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
             <Text style={{ fontSize: 12.5, fontWeight: '700', color: palette.textPrimary }}>
               + Pick Custom Sound (.mp3 / .wav)
             </Text>
-          </Pressable>
+          </SpringPressable>
 
           {Platform.OS === 'android' && (
-            <Pressable
+            <SpringPressable
+              haptic="light"
               onPress={() =>
                 void openAndroidSystemSoundPicker(state.preferences.notificationSound)
               }
@@ -298,7 +309,7 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
               >
                 OS Channel Ringtone Settings
               </Text>
-            </Pressable>
+            </SpringPressable>
           )}
         </View>
 
@@ -330,12 +341,13 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
             </Text>
           </View>
           {!alarmsGranted && (
-            <Pressable
+            <SpringPressable
+              haptic="light"
               onPress={() => void requestAlarmsPermission()}
               style={[styles.btn, { backgroundColor: palette.accentCoral }]}
             >
               <Text style={styles.btnWhiteText}>Enable</Text>
-            </Pressable>
+            </SpringPressable>
           )}
         </View>
 
@@ -398,7 +410,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   themePill: {
-    flex: 1,
     alignItems: 'center',
     paddingVertical: 9,
     borderRadius: 10,

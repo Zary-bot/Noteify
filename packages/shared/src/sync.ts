@@ -105,7 +105,7 @@ export class NoteifyStoreEngine {
     await this.adapter.save(snapshot);
     if (triggerReminders && this.onRemindersChanged) {
       this.onRemindersChanged(
-        this.state.activities.filter((a) => !a.deletedAt && !a.completed),
+        this.state.activities.filter((a) => !a.deletedAt && !a.completed && !a.archived),
         this.state.preferences
       );
     }
@@ -143,7 +143,7 @@ export class NoteifyStoreEngine {
           this.emit();
           if (this.onRemindersChanged) {
             this.onRemindersChanged(
-              this.state.activities.filter((a) => !a.deletedAt && !a.completed),
+              this.state.activities.filter((a) => !a.deletedAt && !a.completed && !a.archived),
               this.state.preferences
             );
           }
@@ -208,6 +208,8 @@ export class NoteifyStoreEngine {
       reminders,
       completed: existing?.completed ?? false,
       completedAt: existing?.completedAt ?? null,
+      archived: existing?.archived ?? false,
+      archivedAt: existing?.archivedAt ?? null,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       deletedAt: null,
@@ -259,6 +261,8 @@ export class NoteifyStoreEngine {
           deadline: nextDeadline,
           completed: false,
           completedAt: null,
+          archived: false,
+          archivedAt: null,
           subtasks: target.subtasks.map((st, idx) => ({
             id: createId(),
             activityId: spawnedId,
@@ -278,6 +282,28 @@ export class NoteifyStoreEngine {
       }
     }
 
+    await this.persistAndEmit(true);
+  }
+
+  public async toggleActivityArchived(activityId: string): Promise<void> {
+    const target = this.state.activities.find((a) => a.id === activityId);
+    if (!target) return;
+
+    const now = new Date().toISOString();
+    const archiving = !target.archived;
+
+    const updated: Activity = {
+      ...target,
+      archived: archiving,
+      archivedAt: archiving ? now : null,
+      updatedAt: now,
+    };
+
+    this.state = {
+      ...this.state,
+      activities: this.state.activities.map((a) => (a.id === activityId ? updated : a)),
+    };
+    this.enqueueMutation('activity', activityId, 'upsert');
     await this.persistAndEmit(true);
   }
 
@@ -539,6 +565,8 @@ export class NoteifyStoreEngine {
           recurrence_rule: act.recurrenceRule,
           completed: act.completed,
           completed_at: act.completedAt,
+          archived: act.archived,
+          archived_at: act.archivedAt,
           created_at: act.createdAt,
           updated_at: act.updatedAt,
           deleted_at: act.deletedAt,
@@ -670,6 +698,8 @@ export class NoteifyStoreEngine {
             })),
             completed: Boolean(row.completed),
             completedAt: row.completed_at,
+            archived: Boolean(row.archived),
+            archivedAt: row.archived_at ?? null,
             createdAt: row.created_at,
             updatedAt: row.updated_at,
             deletedAt: row.deleted_at,

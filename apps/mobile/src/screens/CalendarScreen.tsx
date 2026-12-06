@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   type Activity,
   groupActivitiesByDate,
   toLocalDateKey,
 } from '@noteify/shared';
 import { useMobileNoteify } from '../context/MobileNoteifyProvider';
+import { IosCardOverflowMenu, SpringPressable } from '../components/IosMotion';
 
 interface CalendarScreenProps {
   onEdit: (activity: Activity) => void;
@@ -15,7 +16,8 @@ interface CalendarScreenProps {
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
-  const { state, palette, toggleComplete } = useMobileNoteify();
+  const { state, palette, toggleComplete, toggleArchived, removeActivity } =
+    useMobileNoteify();
   const todayKey = toLocalDateKey(new Date().toISOString());
 
   const [cursorMonth, setCursorMonth] = useState(() => {
@@ -25,7 +27,10 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
   const [selectedDateKey, setSelectedDateKey] = useState(todayKey);
 
   const grouped = useMemo(
-    () => groupActivitiesByDate(state.activities.filter((a) => !a.deletedAt)),
+    () =>
+      groupActivitiesByDate(
+        state.activities.filter((a) => !a.deletedAt && !a.archived)
+      ),
     [state.activities]
   );
 
@@ -67,25 +72,29 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
         ]}
       >
         <View style={styles.monthHeader}>
-          <Pressable
+          <SpringPressable
+            haptic="selection"
+            scaleTo={0.88}
             onPress={() =>
               setCursorMonth((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))
             }
             style={styles.navBtn}
           >
-            <Text style={{ fontSize: 18, color: palette.textPrimary }}>‹</Text>
-          </Pressable>
+            <Text style={{ fontSize: 19, color: palette.textPrimary }}>‹</Text>
+          </SpringPressable>
           <Text style={[styles.monthLabel, { color: palette.textPrimary }]}>
             {monthTitle}
           </Text>
-          <Pressable
+          <SpringPressable
+            haptic="selection"
+            scaleTo={0.88}
             onPress={() =>
               setCursorMonth((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))
             }
             style={styles.navBtn}
           >
-            <Text style={{ fontSize: 18, color: palette.textPrimary }}>›</Text>
-          </Pressable>
+            <Text style={{ fontSize: 19, color: palette.textPrimary }}>›</Text>
+          </SpringPressable>
         </View>
 
         <View style={styles.weekRow}>
@@ -102,46 +111,49 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
             const selected = cell.key === selectedDateKey;
             const isToday = cell.key === todayKey;
             return (
-              <Pressable
-                key={cell.key}
-                onPress={() => setSelectedDateKey(cell.key)}
-                style={[
-                  styles.dayCell,
-                  {
-                    backgroundColor: selected
-                      ? palette.accentCoralSoft
-                      : palette.bgElevated,
-                    borderColor:
-                      selected || isToday ? palette.accentCoral : 'transparent',
-                    opacity: cell.inMonth ? 1 : 0.35,
-                  },
-                ]}
-              >
-                <Text
-                  style={{
-                    fontSize: 12.5,
-                    fontWeight: selected ? '700' : '500',
-                    color: palette.textPrimary,
-                  }}
+              <View key={cell.key} style={{ width: '14.28%', padding: 1.5 }}>
+                <SpringPressable
+                  haptic="selection"
+                  scaleTo={0.92}
+                  onPress={() => setSelectedDateKey(cell.key)}
+                  style={[
+                    styles.dayCell,
+                    {
+                      backgroundColor: selected
+                        ? palette.accentCoralSoft
+                        : palette.bgElevated,
+                      borderColor:
+                        selected || isToday ? palette.accentCoral : 'transparent',
+                      opacity: cell.inMonth ? 1 : 0.35,
+                    },
+                  ]}
                 >
-                  {cell.date.getDate()}
-                </Text>
-                <View style={styles.dotRow}>
-                  {items.slice(0, 3).map((act) => (
-                    <View
-                      key={act.id}
-                      style={{
-                        width: 5,
-                        height: 5,
-                        borderRadius: 3,
-                        backgroundColor: act.completed
-                          ? palette.accentSage
-                          : palette.accentCoral,
-                      }}
-                    />
-                  ))}
-                </View>
-              </Pressable>
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: selected ? '700' : '500',
+                      color: palette.textPrimary,
+                    }}
+                  >
+                    {cell.date.getDate()}
+                  </Text>
+                  <View style={styles.dotRow}>
+                    {items.slice(0, 3).map((act) => (
+                      <View
+                        key={act.id}
+                        style={{
+                          width: 5,
+                          height: 5,
+                          borderRadius: 3,
+                          backgroundColor: act.completed
+                            ? palette.accentSage
+                            : palette.accentCoral,
+                        }}
+                      />
+                    ))}
+                  </View>
+                </SpringPressable>
+              </View>
             );
           })}
         </View>
@@ -163,14 +175,15 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
               {selectedDateKey}
             </Text>
           </View>
-          <Pressable
+          <SpringPressable
+            haptic="light"
             onPress={() => onAddForDate(selectedDateKey)}
             style={[styles.planBtn, { backgroundColor: palette.accentCoral }]}
           >
             <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }}>
               + Plan here
             </Text>
-          </Pressable>
+          </SpringPressable>
         </View>
 
         {selectedItems.length === 0 ? (
@@ -183,12 +196,7 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
               key={act.id}
               style={[styles.agendaItem, { borderTopColor: palette.borderSubtle }]}
             >
-              <Pressable onPress={() => void toggleComplete(act.id)}>
-                <Text style={{ fontSize: 16, color: palette.accentSage }}>
-                  {act.completed ? '☑' : '☐'}
-                </Text>
-              </Pressable>
-              <Pressable onPress={() => onEdit(act)} style={{ flex: 1 }}>
+              <View style={{ flex: 1 }}>
                 <Text
                   style={{
                     fontSize: 14.5,
@@ -199,13 +207,49 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
                 >
                   {act.title}
                 </Text>
-              </Pressable>
-              <Text style={{ fontSize: 12, color: palette.textMuted }}>
-                {new Date(act.deadline).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </Text>
+                <Text style={{ fontSize: 12, color: palette.textMuted, marginTop: 2 }}>
+                  {new Date(act.deadline).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </Text>
+              </View>
+
+              <SpringPressable
+                haptic={act.completed ? 'light' : 'success'}
+                scaleTo={0.93}
+                onPress={() => void toggleComplete(act.id)}
+                style={[
+                  styles.doneChip,
+                  act.completed
+                    ? {
+                        backgroundColor: palette.bgElevated,
+                        borderColor: palette.borderStrong,
+                      }
+                    : {
+                        backgroundColor: palette.accentSageSoft,
+                        borderColor: palette.accentSage,
+                      },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '700',
+                    color: act.completed ? palette.textSecondary : palette.accentSage,
+                  }}
+                >
+                  {act.completed ? 'Undo' : 'Done'}
+                </Text>
+              </SpringPressable>
+
+              <IosCardOverflowMenu
+                palette={palette}
+                isArchived={act.archived}
+                onEdit={() => onEdit(act)}
+                onArchiveToggle={() => void toggleArchived(act.id)}
+                onDelete={() => void removeActivity(act.id)}
+              />
             </View>
           ))
         )}
@@ -226,13 +270,12 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   monthLabel: { fontSize: 16, fontWeight: '700' },
-  navBtn: { paddingHorizontal: 10, paddingVertical: 4 },
+  navBtn: { paddingHorizontal: 12, paddingVertical: 4 },
   weekRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 6 },
   weekdayText: { width: '14%', textAlign: 'center', fontSize: 11, fontWeight: '700' },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   dayCell: {
-    width: '14.28%',
-    minHeight: 46,
+    minHeight: 45,
     padding: 5,
     borderRadius: 9,
     borderWidth: 1,
@@ -246,12 +289,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 8,
   },
-  planBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9 },
+  planBtn: { paddingHorizontal: 13, paddingVertical: 7.5, borderRadius: 10 },
   agendaItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 10,
-    borderTopWidth: 1,
+    gap: 8,
+    paddingVertical: 11,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  doneChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
   },
 });

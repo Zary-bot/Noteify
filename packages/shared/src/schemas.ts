@@ -90,6 +90,8 @@ export const ActivitySchema = z.object({
   reminders: z.array(ReminderSchema).default([]),
   completed: z.boolean().default(false),
   completedAt: z.string().nullable().default(null),
+  archived: z.boolean().default(false),
+  archivedAt: z.string().nullable().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),
   deletedAt: z.string().nullable().default(null),

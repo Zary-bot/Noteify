@@ -42,6 +42,7 @@ interface MobileNoteifyContextValue {
   setThemeMode: (mode: ThemeMode) => Promise<void>;
   saveActivity: (draft: ActivityDraftInput) => Promise<Activity>;
   toggleComplete: (id: string) => Promise<void>;
+  toggleArchived: (id: string) => Promise<void>;
   toggleSubtask: (activityId: string, subtaskId: string) => Promise<void>;
   removeActivity: (id: string) => Promise<void>;
   saveCategory: (input: { id?: string; name: string; color: string }) => Promise<Category>;
@@ -160,7 +161,7 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
     if (granted) {
       const current = engine.getState();
       await syncLocalDeviceAlarms(
-        current.activities.filter((a) => !a.deletedAt && !a.completed),
+        current.activities.filter((a) => !a.deletedAt && !a.completed && !a.archived),
         current.preferences
       );
     }
@@ -189,6 +190,14 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
       syncAfterChange();
     },
     [engine, user, syncAfterChange]
+  );
+
+  const toggleArchived = useCallback(
+    async (id: string) => {
+      await engine.toggleActivityArchived(id);
+      syncAfterChange();
+    },
+    [engine, syncAfterChange]
   );
 
   const toggleSubtask = useCallback(
@@ -270,6 +279,7 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
       setThemeMode,
       saveActivity,
       toggleComplete,
+      toggleArchived,
       toggleSubtask,
       removeActivity,
       saveCategory,
@@ -289,6 +299,7 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
       setThemeMode,
       saveActivity,
       toggleComplete,
+      toggleArchived,
       toggleSubtask,
       removeActivity,
       saveCategory,

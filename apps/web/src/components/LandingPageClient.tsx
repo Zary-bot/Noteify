@@ -30,7 +30,7 @@ export function LandingPageClient() {
   const [quickTitle, setQuickTitle] = useState('');
 
   const activeItems = state.activities
-    .filter((a) => !a.deletedAt)
+    .filter((a) => !a.deletedAt && !a.archived)
     .sort((a, b) => new Date(a.deadline).getTime() - new Date(b.deadline).getTime())
     .slice(0, 3);
 

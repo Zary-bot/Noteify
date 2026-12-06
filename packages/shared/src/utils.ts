@@ -272,7 +272,7 @@ export function filterAndSortActivities(
 
   return activities
     .filter((item) => {
-      if (item.deletedAt) return false;
+      if (item.deletedAt || item.archived) return false;
 
       if (view === 'upcoming' && item.completed) return false;
       if (view === 'completed' && !item.completed) return false;
@@ -315,7 +315,7 @@ export function filterAndSortActivities(
 export function groupActivitiesByDate(activities: Activity[]): Record<string, Activity[]> {
   const map: Record<string, Activity[]> = {};
   for (const act of activities) {
-    if (act.deletedAt) continue;
+    if (act.deletedAt || act.archived) continue;
     const key = toLocalDateKey(act.deadline);
     if (!map[key]) map[key] = [];
     map[key].push(act);

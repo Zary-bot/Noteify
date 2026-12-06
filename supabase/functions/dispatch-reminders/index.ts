@@ -35,6 +35,7 @@ Deno.serve(async (req: Request) => {
         title,
         deadline,
         completed,
+        archived,
         deleted_at
       )
     `)
@@ -51,7 +52,7 @@ Deno.serve(async (req: Request) => {
 
   for (const rem of dueReminders ?? []) {
     const activity = Array.isArray(rem.activities) ? rem.activities[0] : rem.activities;
-    if (!activity || activity.completed || activity.deleted_at) {
+    if (!activity || activity.completed || activity.archived || activity.deleted_at) {
       await admin.from('reminders').update({ sent_at: nowIso }).eq('id', rem.id);
       continue;
     }

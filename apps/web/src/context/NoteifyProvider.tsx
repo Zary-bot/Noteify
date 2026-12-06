@@ -38,6 +38,7 @@ interface NoteifyContextValue {
   requestNotifications: () => Promise<NotificationPermission | 'unsupported'>;
   saveActivity: (draft: ActivityDraftInput) => Promise<Activity>;
   toggleComplete: (activityId: string) => Promise<void>;
+  toggleArchived: (activityId: string) => Promise<void>;
   toggleSubtask: (activityId: string, subtaskId: string) => Promise<void>;
   removeActivity: (activityId: string) => Promise<void>;
   saveCategory: (input: { id?: string; name: string; color: string; icon?: string }) => Promise<Category>;
@@ -201,7 +202,7 @@ export function NoteifyProvider({ children }: { children: React.ReactNode }) {
     if (perm === 'granted') {
       const current = engine.getState();
       scheduleBrowserReminders(
-        current.activities.filter((a) => !a.deletedAt && !a.completed),
+        current.activities.filter((a) => !a.deletedAt && !a.completed && !a.archived),
         current.preferences
       );
       const supabase = getSupabaseBrowserClient();
@@ -225,6 +226,14 @@ export function NoteifyProvider({ children }: { children: React.ReactNode }) {
       syncAfterMutation();
     },
     [engine, user, syncAfterMutation]
+  );
+
+  const toggleArchived = useCallback(
+    async (activityId: string) => {
+      await engine.toggleActivityArchived(activityId);
+      syncAfterMutation();
+    },
+    [engine, syncAfterMutation]
   );
 
   const toggleSubtask = useCallback(
@@ -309,6 +318,7 @@ export function NoteifyProvider({ children }: { children: React.ReactNode }) {
       requestNotifications,
       saveActivity,
       toggleComplete,
+      toggleArchived,
       toggleSubtask,
       removeActivity,
       saveCategory,
@@ -329,6 +339,7 @@ export function NoteifyProvider({ children }: { children: React.ReactNode }) {
       requestNotifications,
       saveActivity,
       toggleComplete,
+      toggleArchived,
       toggleSubtask,
       removeActivity,
       saveCategory,
