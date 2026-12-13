@@ -1,16 +1,17 @@
 {
   "name": "@noteify/mobile",
-  "version": "2.0.0",
+  "version": "2.2.1",
   "main": "index.ts",
   "private": true,
   "scripts": {
     "start": "expo start",
     "dev": "expo start",
-    "android": "expo run:android",
+    "android": "node ../../scripts/android-install.mjs --local",
+    "android:dev": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "prebuild:android": "expo prebuild --platform android",
-    "build:apk": "expo prebuild --platform android && cd android && ./gradlew :app:assembleRelease",
+    "prebuild:android": "expo prebuild --platform android --clean",
+    "build:apk": "node ../../scripts/android-build.mjs",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit"
