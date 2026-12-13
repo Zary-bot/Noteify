@@ -17,6 +17,8 @@ This guide walks through setting up, running, building, and deploying both the *
    - [Option B: Build an Installable Android `.apk` in 1 Click (GitHub Actions)](#42-option-b-build-an-android-apk-in-the-cloud-github-actions--recommended)
    - [Option C: Build an Android `.apk` via Expo EAS](#43-option-c-build-an-android-apk-via-expo-eas)
    - [Option D: Build an Android `.apk` Locally via Command Line](#44-option-d-build-an-android-apk-locally-via-command-line)
+   - [Install on Your Phone via USB Debugging (Same App as GitHub Releases)](#45-install-on-your-phone-via-usb-debugging-same-app-as-github-releases)
+   - [Releasing an Update (Keeps GitHub Releases & USB Installs in Sync)](#46-releasing-an-update-keeps-github-releases--usb-installs-in-sync)
 5. [Connect Supabase Cloud Sync & Auth (Optional — Phase 2)](#5-connect-supabase-cloud-sync--auth-optional)
 6. [Command Cheat Sheet & Troubleshooting](#6-command-cheat-sheet--troubleshooting)
 
@@ -127,10 +129,10 @@ You do **not** need Android Studio or Java installed locally! This repository in
 
 1. Open your repo on GitHub: `https://github.com/Zary-bot/Noteify/actions`
 2. In the left sidebar, click **Build & Release Android APK**.
-3. Click **Run workflow** → keep `v2.0.0` and `Publish APK to GitHub Releases` checked → click **Run workflow**.
+3. Click **Run workflow** → enter the tag matching the version in `apps/mobile/app.json` (e.g. `v2.2.1`) → keep `Publish APK to GitHub Releases` checked → click **Run workflow**.
 4. Once finished (~5–8 minutes), `noteify-android.apk` is published at:
    `https://github.com/Zary-bot/Noteify/releases/latest/download/noteify-android.apk`
-   *(You can also trigger automatic APK releases anytime from git by pushing a version tag: `git tag v2.0.1 && git push origin v2.0.1`.)*
+   *(The normal way to publish is `pnpm release <version>` + pushing the tag — see [4.6](#46-releasing-an-update-keeps-github-releases--usb-installs-in-sync).)*
 
 Once published, clicking **Download for Android** on your website automatically downloads that `.apk`!
 
@@ -156,20 +158,67 @@ If you want to compile the `.apk` offline/locally on your own machine:
 
 1. Install **JDK 17** (or JDK 21) and **Android SDK** (`platform-tools`, `platforms;android-35`, `build-tools;35.0.0`).
 2. Make sure `ANDROID_HOME` points to your Android SDK folder:
-   - **Windows (PowerShell):** `$env:ANDROID_HOME = "C:\Android"`
+   - **Windows (PowerShell):** `$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"`
    - **macOS / Linux:** `export ANDROID_HOME="$HOME/Android/Sdk"`
-3. From the `Noteify` root folder, run:
+3. From the `Noteify` root folder, run (works the same in PowerShell, macOS, and Linux):
    ```bash
    pnpm build:apk
    ```
-   *(On Windows, if running Gradle manually after `pnpm --filter @noteify/mobile prebuild:android`, run `cd apps\mobile\android && .\gradlew.bat :app:assembleRelease`.)*
-4. Find the generated APK at:
-   `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`
-5. Install directly over USB with `adb`:
+4. The APK is written to `dist/noteify-android.apk`.
+
+`pnpm build:apk` runs [`scripts/android-build.mjs`](scripts/android-build.mjs) — **the exact same script GitHub Actions uses** for releases. It regenerates the native Android project from scratch (`expo prebuild --clean`), signs with the committed key in `apps/mobile/signing/`, and refuses to build if versions are out of sync.
+
+---
+
+### 4.5 Install on Your Phone via USB Debugging (Same App as GitHub Releases)
+
+1. On your phone: **Settings → About phone → tap "Build number" 7 times**, then **Settings → Developer options → USB debugging: ON**.
+2. Plug the phone into your computer, unlock it, and tap **Allow** on the "Allow USB debugging?" prompt.
+3. From the `Noteify` root folder run:
    ```bash
-   adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+   pnpm android:usb
    ```
-   *(Tip: If you copy `app-release.apk` to `apps/web/public/downloads/noteify-android.apk`, the local Next.js website will detect it automatically and serve it from the **Download for Android** button!)*
+
+That downloads the **exact** `noteify-android.apk` from the GitHub Release matching the version in `apps/mobile/app.json` and installs it with `adb`. You don't need to install `adb` yourself: if it's missing, the script downloads Google's official platform-tools into `.android-tools/`.
+
+| Command | What gets installed |
+| :--- | :--- |
+| `pnpm android:usb` | The GitHub Release APK for the current version (byte-for-byte identical) |
+| `pnpm android:usb --tag v2.2.0` | A specific GitHub Release |
+| `pnpm android:usb:local` | An APK built on your computer with the same script as CI (needs JDK + Android SDK) |
+| `pnpm android:usb --replace` | Uninstalls the existing Noteify first (see below) |
+
+> [!WARNING]
+> **"Signatures do not match" / `INSTALL_FAILED_UPDATE_INCOMPATIBLE`:** your phone has an older Noteify that was signed with a different key (the original **v1.0** app, or a development build from Android Studio / `expo run:android`). Android can't update it in place, so run `pnpm android:usb --replace` once. **This deletes the notes saved inside that old app on the phone.** After that, USB installs and GitHub Release installs update each other normally.
+
+> [!NOTE]
+> Don't use Android Studio's **Run ▶** button, the old root `app/` Kotlin project, or `expo run:android` to install Noteify for everyday use. Those make **debug/dev builds** that are different from the release app. (`pnpm --filter @noteify/mobile android:dev` is still there for live development with Metro.)
+
+---
+
+### 4.6 Releasing an Update (Keeps GitHub Releases & USB Installs in Sync)
+
+The app version lives in **one place**: `apps/mobile/app.json` (`expo.version` + `android.versionCode`). Never edit it by hand. Use:
+
+```bash
+# 1. Commit your code changes first, then bump the version, commit, and tag:
+pnpm release 2.3.0
+
+# 2. Publish (GitHub Actions builds the APK and attaches it to the "v2.3.0" release):
+git push origin main
+git push origin v2.3.0
+
+# 3. After the workflow finishes (~6–8 min), install that same APK over USB:
+pnpm android:usb
+```
+
+What keeps the two install methods identical:
+- **Same version everywhere:** `pnpm release` / `pnpm version:set` updates `app.json`, `versionCode` (`2.3.0` → `20300`, which always goes up so Android accepts the update), and every `package.json`. CI fails if anything drifts (`pnpm version:check`), and the release workflow fails if the git tag doesn't match `app.json`.
+- **Same build:** CI and `pnpm android:usb:local` both run `scripts/android-build.mjs`.
+- **Same signing key:** both sign with `apps/mobile/signing/noteify-release.keystore`, so a phone can switch between a USB install and a GitHub Release download without uninstalling.
+
+> [!NOTE]
+> `noteify-release.keystore` is the standard public React Native debug key (the same key used for v2.0.0–v2.2.0, so existing installs keep updating). It's fine for direct APK installs, but create a private upload key before publishing to the Google Play Store.
 
 ---
 
@@ -214,7 +263,11 @@ When you are ready to enable cross-device sync and accounts:
 | `pnpm lint` | Run ESLint & TypeScript checks across all packages |
 | `pnpm typecheck` | Run strict TypeScript validation across shared, web, and mobile |
 | `pnpm build` | Build `@noteify/shared` and production Next.js web app |
-| `pnpm build:apk` | Generate Android native project and compile release `.apk` |
+| `pnpm build:apk` | Build the signed release APK into `dist/noteify-android.apk` (same script as CI) |
+| `pnpm android:usb` | Install the GitHub Release APK for the current version on a USB-connected phone |
+| `pnpm android:usb:local` | Build locally (same as CI) and install over USB |
+| `pnpm release <x.y.z>` | Bump the version everywhere, commit, and create the `v<x.y.z>` tag |
+| `pnpm version:check` | Verify `app.json`, `versionCode`, and all `package.json` versions match |
 
 ### Common Fixes
 - **Expo Go can't connect to `pnpm dev:mobile`:** Run `cd apps/mobile && npx expo start --tunnel` so Expo routes over HTTPS even on restricted Wi-Fi networks.

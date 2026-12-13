@@ -43,3 +43,6 @@ supabase/.temp/
 *.iml
 .DS_Store
 Thumbs.db
+
+# Local Android platform-tools (auto-downloaded by pnpm android:usb)
+.android-tools/

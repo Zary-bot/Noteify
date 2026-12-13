@@ -1,6 +1,6 @@
 {
   "name": "noteify-monorepo",
-  "version": "2.0.0",
+  "version": "2.2.1",
   "private": true,
   "packageManager": "pnpm@12.21.0",
   "scripts": {
@@ -8,9 +8,14 @@
     "dev:web": "pnpm --filter @noteify/web dev",
     "dev:mobile": "pnpm --filter @noteify/mobile start",
     "build": "pnpm --filter @noteify/shared build && pnpm --filter @noteify/web build && pnpm --filter @noteify/mobile build",
-    "build:apk": "pnpm --filter @noteify/mobile build:apk",
+    "build:apk": "node scripts/android-build.mjs",
     "typecheck": "pnpm -r run typecheck",
-    "lint": "pnpm -r run lint"
+    "lint": "pnpm -r run lint",
+    "android:usb": "node scripts/android-install.mjs",
+    "android:usb:local": "node scripts/android-install.mjs --local",
+    "version:check": "node scripts/check-version.mjs",
+    "version:set": "node scripts/set-version.mjs",
+    "release": "node scripts/set-version.mjs --release"
   },
   "devDependencies": {
     "turbo": "^2.5.0",
