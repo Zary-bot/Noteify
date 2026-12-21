@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { formatDeadlineDisplay, formatRelativeDeadline } from '@noteify/shared';
 import { useNoteify } from '@/context/NoteifyProvider';
+import { BrandMark } from './BrandMark';
 
 export function LandingPageClient() {
   const {
@@ -74,7 +75,7 @@ export function LandingPageClient() {
       <header className="site-header">
         <div className="landing-container site-header-inner">
           <Link href="/" className="brand-link" id="nav-brand-link">
-            <span className="brand-mark">N</span>
+            <BrandMark size={32} borderRadius={9} />
             <span>Noteify</span>
           </Link>
 
@@ -201,7 +202,7 @@ export function LandingPageClient() {
                           {act.title}
                         </div>
                         <div className="mono-text" style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-                          {formatDeadlineDisplay(act.deadline)} · {rel.text}
+                          {formatDeadlineDisplay(act.deadline, state.preferences.timeFormat)} · {rel.text}
                         </div>
                       </div>
                       <span className="badge badge-sage">{act.priority}</span>
@@ -365,9 +366,7 @@ export function LandingPageClient() {
 
       <footer className="landing-container site-footer">
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <span className="brand-mark" style={{ width: 24, height: 24, fontSize: '0.85rem', borderRadius: 7 }}>
-            N
-          </span>
+          <BrandMark size={24} borderRadius={7} />
           <span>Noteify · Personal Deadline Desk</span>
         </div>
         <div style={{ display: 'flex', gap: '1.25rem' }}>

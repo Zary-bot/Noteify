@@ -1,12 +1,14 @@
-import type {
-  Activity,
-  Category,
-  NotificationChannel,
-  Priority,
-  RecurrenceRule,
-  Reminder,
-  ReminderUnit,
-  Tag,
+import {
+  type Activity,
+  type Category,
+  type NotificationChannel,
+  type Priority,
+  type RecurrenceRule,
+  type Reminder,
+  type ReminderUnit,
+  type Tag,
+  type TimeFormat,
+  MAX_REMINDER_OFFSET_MINUTES,
 } from './schemas';
 
 /**
@@ -29,6 +31,75 @@ export function unitToMinutes(value: number, unit: ReminderUnit): number {
   return value;
 }
 
+export function decomposeOffsetMinutes(totalMinutes: number): {
+  days: number;
+  hours: number;
+  minutes: number;
+} {
+  const safe = Number.isFinite(totalMinutes) ? totalMinutes : 0;
+  const clamped = Math.max(0, Math.min(MAX_REMINDER_OFFSET_MINUTES, Math.round(safe)));
+  const days = Math.floor(clamped / 1440);
+  const remAfterDays = clamped % 1440;
+  const hours = Math.floor(remAfterDays / 60);
+  const minutes = remAfterDays % 60;
+  return { days, hours, minutes };
+}
+
+export function composeOffsetMinutes(
+  days: number,
+  hours: number,
+  minutes: number
+): number {
+  const d = Math.max(0, Math.floor(Number.isFinite(days) ? days : 0));
+  const h = Math.max(0, Math.floor(Number.isFinite(hours) ? hours : 0));
+  const m = Math.max(0, Math.floor(Number.isFinite(minutes) ? minutes : 0));
+  return Math.min(MAX_REMINDER_OFFSET_MINUTES, d * 1440 + h * 60 + m);
+}
+
+export function formatReminderOffsetLabel(minutesBefore: number): string {
+  const safe = Number.isFinite(minutesBefore) ? minutesBefore : 0;
+  const total = Math.max(0, Math.min(MAX_REMINDER_OFFSET_MINUTES, Math.round(safe)));
+  if (total === 0) return 'At deadline';
+
+  if (total % 10080 === 0) {
+    const weeks = total / 10080;
+    return weeks === 1 ? '1 week before' : `${weeks} weeks before`;
+  }
+
+  if (total % 1440 === 0) {
+    const days = total / 1440;
+    return days === 1 ? '1 day before' : `${days} days before`;
+  }
+
+  if (total < 60) {
+    return `${total} min before`;
+  }
+
+  if (total % 60 === 0 && total < 1440) {
+    const hours = total / 60;
+    return hours === 1 ? '1 hour before' : `${hours} hours before`;
+  }
+
+  const { days, hours, minutes } = decomposeOffsetMinutes(total);
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days}d`);
+  if (hours > 0) parts.push(`${hours}h`);
+  if (minutes > 0) parts.push(`${minutes}m`);
+  return `${parts.join(' ')} before`;
+}
+
+export const REMINDER_OFFSET_PRESETS = [
+  { minutesBefore: 0, label: 'At deadline' },
+  { minutesBefore: 5, label: '5 min before' },
+  { minutesBefore: 15, label: '15 min before' },
+  { minutesBefore: 30, label: '30 min before' },
+  { minutesBefore: 60, label: '1 hour before' },
+  { minutesBefore: 180, label: '3 hours before' },
+  { minutesBefore: 1440, label: '1 day before' },
+  { minutesBefore: 2880, label: '2 days before' },
+  { minutesBefore: 10080, label: '1 week before' },
+] as const;
+
 export function computeTriggerIso(deadlineIso: string, offsetMinutes: number): string {
   const deadlineMs = new Date(deadlineIso).getTime();
   return new Date(deadlineMs - offsetMinutes * 60_000).toISOString();
@@ -42,7 +113,25 @@ export interface BuildRemindersOptions {
     value: number;
     unit: ReminderUnit;
   } | null;
+  customReminders?: Array<{
+    minutesBefore: number;
+    enabled?: boolean;
+    label?: string;
+  }>;
   channels?: NotificationChannel[];
+}
+
+function reminderValueAndUnitFromMinutes(offsetMinutes: number): {
+  value: number;
+  unit: ReminderUnit;
+} {
+  if (offsetMinutes > 0 && offsetMinutes % 1440 === 0) {
+    return { value: offsetMinutes / 1440, unit: 'days' };
+  }
+  if (offsetMinutes > 0 && offsetMinutes % 60 === 0) {
+    return { value: offsetMinutes / 60, unit: 'hours' };
+  }
+  return { value: offsetMinutes, unit: 'minutes' };
 }
 
 export function buildRemindersForDeadline(
@@ -54,58 +143,65 @@ export function buildRemindersForDeadline(
     ? options.channels
     : ['local', 'push', 'web_push'];
   const list: Reminder[] = [];
+  const seenOffsets = new Set<number>();
 
-  if (options.dayReminder) {
+  const pushOffset = (
+    offsetMinutes: number,
+    enabled: boolean,
+    explicitLabel?: string,
+    explicitValue?: number,
+    explicitUnit?: ReminderUnit
+  ) => {
+    const clamped = Math.max(
+      0,
+      Math.min(MAX_REMINDER_OFFSET_MINUTES, Math.round(offsetMinutes))
+    );
+    if (seenOffsets.has(clamped)) return;
+    seenOffsets.add(clamped);
+    const derived = reminderValueAndUnitFromMinutes(clamped);
     list.push({
       id: createId(),
       activityId,
-      label: '1 day before',
-      value: 1,
-      unit: 'days',
-      offsetMinutes: 1440,
+      label: explicitLabel ?? formatReminderOffsetLabel(clamped),
+      value: explicitValue ?? derived.value,
+      unit: explicitUnit ?? derived.unit,
+      offsetMinutes: clamped,
       channels,
-      triggerAt: computeTriggerIso(deadlineIso, 1440),
+      triggerAt: computeTriggerIso(deadlineIso, clamped),
       sentAt: null,
-      enabled: true,
+      enabled,
     });
+  };
+
+  if (options.customReminders && options.customReminders.length > 0) {
+    for (const item of options.customReminders) {
+      pushOffset(item.minutesBefore, item.enabled ?? true, item.label);
+    }
+    return list;
+  }
+
+  if (options.dayReminder) {
+    pushOffset(1440, true, '1 day before', 1, 'days');
   }
 
   if (options.hourReminder) {
-    list.push({
-      id: createId(),
-      activityId,
-      label: '1 hour before',
-      value: 1,
-      unit: 'hours',
-      offsetMinutes: 60,
-      channels,
-      triggerAt: computeTriggerIso(deadlineIso, 60),
-      sentAt: null,
-      enabled: true,
-    });
+    pushOffset(60, true, '1 hour before', 1, 'hours');
   }
 
-  if (options.customReminder && options.customReminder.value > 0) {
+  if (options.customReminder && options.customReminder.value >= 0) {
     const offsetMinutes = unitToMinutes(
       options.customReminder.value,
       options.customReminder.unit
     );
-    const unitLabel =
-      options.customReminder.value === 1
-        ? options.customReminder.unit.replace(/s$/, '')
-        : options.customReminder.unit;
-    list.push({
-      id: createId(),
-      activityId,
-      label: `${options.customReminder.value} ${unitLabel} before`,
-      value: options.customReminder.value,
-      unit: options.customReminder.unit,
-      offsetMinutes,
-      channels,
-      triggerAt: computeTriggerIso(deadlineIso, offsetMinutes),
-      sentAt: null,
-      enabled: options.customReminder.enabled,
-    });
+    if (options.customReminder.value > 0 || options.customReminder.enabled) {
+      pushOffset(
+        offsetMinutes,
+        options.customReminder.enabled,
+        formatReminderOffsetLabel(offsetMinutes),
+        options.customReminder.value,
+        options.customReminder.unit
+      );
+    }
   }
 
   return list;
@@ -186,15 +282,36 @@ export function toLocalDateKey(isoString: string): string {
   return `${year}-${month}-${day}`;
 }
 
-export function formatDeadlineDisplay(isoString: string): string {
+export function formatTimeDisplay(
+  isoString: string,
+  timeFormat: TimeFormat = '12h'
+): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return 'Invalid time';
+  const use24h = timeFormat === '24h';
+  return new Intl.DateTimeFormat(undefined, {
+    hour: use24h ? '2-digit' : 'numeric',
+    minute: '2-digit',
+    hour12: !use24h,
+    hourCycle: use24h ? 'h23' : 'h12',
+  }).format(date);
+}
+
+export function formatDeadlineDisplay(
+  isoString: string,
+  timeFormat: TimeFormat = '12h'
+): string {
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return 'Invalid date';
+  const use24h = timeFormat === '24h';
   return new Intl.DateTimeFormat(undefined, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
-    hour: 'numeric',
+    hour: use24h ? '2-digit' : 'numeric',
     minute: '2-digit',
+    hour12: !use24h,
+    hourCycle: use24h ? 'h23' : 'h12',
   }).format(date);
 }
 
@@ -336,7 +453,7 @@ export function createStarterCategoriesAndTags(): {
       id: createId(),
       userId: null,
       name: 'Work & Projects',
-      color: '#D97757',
+      color: '#C48F28',
       icon: 'briefcase',
       sortOrder: 0,
       updatedAt: now,
@@ -346,7 +463,7 @@ export function createStarterCategoriesAndTags(): {
       id: createId(),
       userId: null,
       name: 'Personal Desk',
-      color: '#6E8B74',
+      color: '#1B5E32',
       icon: 'home',
       sortOrder: 1,
       updatedAt: now,
@@ -356,7 +473,7 @@ export function createStarterCategoriesAndTags(): {
       id: createId(),
       userId: null,
       name: 'Study & Research',
-      color: '#C88A36',
+      color: '#B97B16',
       icon: 'book',
       sortOrder: 2,
       updatedAt: now,
@@ -365,9 +482,9 @@ export function createStarterCategoriesAndTags(): {
   ];
 
   const tags: Tag[] = [
-    { id: createId(), userId: null, name: 'deep-work', color: '#D97757', updatedAt: now, deletedAt: null },
-    { id: createId(), userId: null, name: 'quick-win', color: '#6E8B74', updatedAt: now, deletedAt: null },
-    { id: createId(), userId: null, name: 'milestone', color: '#C88A36', updatedAt: now, deletedAt: null },
+    { id: createId(), userId: null, name: 'deep-work', color: '#C48F28', updatedAt: now, deletedAt: null },
+    { id: createId(), userId: null, name: 'quick-win', color: '#1B5E32', updatedAt: now, deletedAt: null },
+    { id: createId(), userId: null, name: 'milestone', color: '#B97B16', updatedAt: now, deletedAt: null },
     { id: createId(), userId: null, name: 'follow-up', color: '#5B7B8C', updatedAt: now, deletedAt: null },
   ];
 

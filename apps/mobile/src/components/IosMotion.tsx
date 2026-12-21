@@ -15,7 +15,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import type { NoteifyPalette } from '@noteify/shared';
 
-export type HapticKind = 'selection' | 'light' | 'medium' | 'success' | 'none';
+export type HapticKind = 'selection' | 'light' | 'medium' | 'success' | 'error' | 'none';
 
 export function triggerHaptic(kind: HapticKind = 'light'): void {
   if (Platform.OS === 'web' || kind === 'none') return;
@@ -28,10 +28,70 @@ export function triggerHaptic(kind: HapticKind = 'light'): void {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } else if (kind === 'success') {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } else if (kind === 'error') {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     }
   } catch {
     // Ignore on unsupported simulators/devices
   }
+}
+
+/**
+ * Reusable horizontal shake animation + error haptic for missing required form
+ * inputs. Attach `shakeStyle` to an `<Animated.View>` and call `triggerShake()`.
+ */
+export function useShakeAnimation() {
+  const translateX = useRef(new Animated.Value(0)).current;
+
+  const triggerShake = () => {
+    triggerHaptic('error');
+    translateX.stopAnimation();
+    translateX.setValue(0);
+    Animated.sequence([
+      Animated.timing(translateX, {
+        toValue: -11,
+        duration: 48,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateX, {
+        toValue: 11,
+        duration: 56,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateX, {
+        toValue: -8,
+        duration: 54,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateX, {
+        toValue: 7,
+        duration: 50,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateX, {
+        toValue: -4,
+        duration: 45,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateX, {
+        toValue: 0,
+        duration: 45,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
+  return {
+    translateX,
+    shakeStyle: { transform: [{ translateX }] },
+    triggerShake,
+  };
 }
 
 interface SpringPressableProps {

@@ -1,14 +1,18 @@
 import { Linking, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
-import type { Activity, NotificationSoundMode, UserPreferences } from '@noteify/shared';
+import {
+  formatDeadlineDisplay,
+  type Activity,
+  type NotificationSoundMode,
+  type UserPreferences,
+} from '@noteify/shared';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import signatureChimeAsset from '../../assets/sounds/noteify_chime.wav';
+import { playNotificationSound } from './sound-player';
 
 export const CHANNEL_SYSTEM = 'deadlines-system-v2';
 export const CHANNEL_SIGNATURE = 'deadlines-signature-v2';
-
-let activePreviewPlayer: AudioPlayer | null = null;
+export const CHANNEL_ALARM_SYSTEM = 'deadlines-alarm-system-v3';
+export const CHANNEL_ALARM_SIGNATURE = 'deadlines-alarm-signature-v3';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -19,7 +23,13 @@ Notifications.setNotificationHandler({
   }),
 });
 
-export function getChannelIdForSoundMode(mode?: NotificationSoundMode): string {
+export function getChannelIdForSoundMode(
+  mode?: NotificationSoundMode,
+  bypassMute = true
+): string {
+  if (bypassMute) {
+    return mode === 'signature' ? CHANNEL_ALARM_SIGNATURE : CHANNEL_ALARM_SYSTEM;
+  }
   if (mode === 'signature') return CHANNEL_SIGNATURE;
   return CHANNEL_SYSTEM;
 }
@@ -36,12 +46,12 @@ export async function ensureAndroidChannels(): Promise<void> {
 
   await Notifications.setNotificationChannelAsync(CHANNEL_SYSTEM, {
     name: 'Deadline reminders (System Sound)',
-    description: 'Uses your phone default notification sound (or OS-selected custom tone)',
+    description: 'Uses your phone default notification sound (respects ringer mode)',
     importance: Notifications.AndroidImportance.MAX,
     sound: 'default',
     enableVibrate: true,
     vibrationPattern: [0, 250, 150, 250],
-    lightColor: '#D97757',
+    lightColor: '#C48F28',
     audioAttributes: {
       usage: Notifications.AndroidAudioUsage.NOTIFICATION,
       contentType: Notifications.AndroidAudioContentType.SONIFICATION,
@@ -54,14 +64,52 @@ export async function ensureAndroidChannels(): Promise<void> {
 
   await Notifications.setNotificationChannelAsync(CHANNEL_SIGNATURE, {
     name: 'Deadline reminders (Signature Chime)',
-    description: 'Plays Noteify 2.6s warm 3-repeat chime',
+    description: 'Plays Noteify 2.6s warm 3-repeat chime (respects ringer mode)',
     importance: Notifications.AndroidImportance.MAX,
     sound: 'noteify_chime.wav',
     enableVibrate: true,
     vibrationPattern: [0, 250, 150, 250],
-    lightColor: '#D97757',
+    lightColor: '#C48F28',
     audioAttributes: {
       usage: Notifications.AndroidAudioUsage.NOTIFICATION,
+      contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+      flags: {
+        enforceAudibility: true,
+        requestHardwareAudioVideoSynchronization: false,
+      },
+    },
+  });
+
+  await Notifications.setNotificationChannelAsync(CHANNEL_ALARM_SYSTEM, {
+    name: 'Deadline alarms (Bypass Mute · System)',
+    description: 'Plays via Android Alarm audio stream so reminders ring even when muted',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: 'default',
+    bypassDnd: true,
+    enableVibrate: true,
+    vibrationPattern: [0, 300, 150, 300],
+    lightColor: '#C48F28',
+    audioAttributes: {
+      usage: Notifications.AndroidAudioUsage.ALARM,
+      contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+      flags: {
+        enforceAudibility: true,
+        requestHardwareAudioVideoSynchronization: false,
+      },
+    },
+  });
+
+  await Notifications.setNotificationChannelAsync(CHANNEL_ALARM_SIGNATURE, {
+    name: 'Deadline alarms (Bypass Mute · Signature Chime)',
+    description: 'Plays Noteify Signature Chime via Android Alarm audio stream even when muted',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: 'noteify_chime.wav',
+    bypassDnd: true,
+    enableVibrate: true,
+    vibrationPattern: [0, 300, 150, 300],
+    lightColor: '#C48F28',
+    audioAttributes: {
+      usage: Notifications.AndroidAudioUsage.ALARM,
       contentType: Notifications.AndroidAudioContentType.SONIFICATION,
       flags: {
         enforceAudibility: true,
@@ -85,35 +133,7 @@ export async function initializeMobileNotifications(): Promise<boolean> {
 export async function playMobileCustomOrSignatureAudio(
   preferences?: Pick<UserPreferences, 'notificationSound' | 'customSoundUri'>
 ): Promise<void> {
-  if (Platform.OS === 'web') return;
-  try {
-    await setAudioModeAsync({
-      playsInSilentMode: true,
-      shouldPlayInBackground: true,
-      interruptionMode: 'mixWithOthers',
-    });
-
-    if (activePreviewPlayer) {
-      try {
-        activePreviewPlayer.pause();
-        activePreviewPlayer.remove();
-      } catch {
-        // Ignore cleanup error
-      }
-      activePreviewPlayer = null;
-    }
-
-    const source =
-      preferences?.notificationSound === 'custom' && preferences.customSoundUri
-        ? preferences.customSoundUri
-        : signatureChimeAsset;
-
-    const player = createAudioPlayer(source);
-    activePreviewPlayer = player;
-    player.play();
-  } catch {
-    // Fallback gracefully if audio player cannot initialize
-  }
+  await playNotificationSound(preferences);
 }
 
 export async function triggerImmediateTestNotification(
@@ -129,7 +149,8 @@ export async function triggerImmediateTestNotification(
   }
 
   const mode = preferences?.notificationSound ?? 'system';
-  const channelId = getChannelIdForSoundMode(mode);
+  const bypassMute = preferences?.bypassMute ?? true;
+  const channelId = getChannelIdForSoundMode(mode, bypassMute);
 
   await Notifications.scheduleNotificationAsync({
     content: {
@@ -139,6 +160,8 @@ export async function triggerImmediateTestNotification(
           ? `Playing custom sound: ${preferences.customSoundName}`
           : mode === 'signature'
           ? 'Playing Noteify 2.6s Signature Chime'
+          : bypassMute
+          ? 'Playing Alarm-stream reminder (audible even when muted)'
           : 'Playing your System Default notification sound',
       sound: mode === 'signature' ? 'noteify_chime.wav' : 'default',
     },
@@ -152,20 +175,21 @@ export async function triggerImmediateTestNotification(
         : null,
   });
 
-  if (mode === 'custom' && preferences?.customSoundUri) {
-    await playMobileCustomOrSignatureAudio(preferences);
+  if (bypassMute || (mode === 'custom' && preferences?.customSoundUri)) {
+    await playNotificationSound(preferences);
   }
 }
 
 export async function openAndroidSystemSoundPicker(
-  mode?: NotificationSoundMode
+  mode?: NotificationSoundMode,
+  bypassMute = true
 ): Promise<void> {
   if (Platform.OS !== 'android') {
     await Linking.openSettings();
     return;
   }
   await ensureAndroidChannels();
-  const channelId = getChannelIdForSoundMode(mode);
+  const channelId = getChannelIdForSoundMode(mode, bypassMute);
   try {
     await Linking.sendIntent('android.settings.CHANNEL_NOTIFICATION_SETTINGS', [
       { key: 'android.provider.extra.APP_PACKAGE', value: 'com.noteify.app' },
@@ -190,7 +214,9 @@ export async function syncLocalDeviceAlarms(
     const now = Date.now();
 
     const soundMode = preferences?.notificationSound ?? 'system';
-    const channelId = getChannelIdForSoundMode(soundMode);
+    const bypassMute = preferences?.bypassMute ?? true;
+    const timeFormat = preferences?.timeFormat ?? '12h';
+    const channelId = getChannelIdForSoundMode(soundMode, bypassMute);
     const contentSound =
       soundMode === 'signature' ? 'noteify_chime.wav' : 'default';
 
@@ -204,7 +230,7 @@ export async function syncLocalDeviceAlarms(
         await Notifications.scheduleNotificationAsync({
           content: {
             title: `${act.title} (${rem.label})`,
-            body: `Due ${new Date(act.deadline).toLocaleString()}`,
+            body: `Due ${formatDeadlineDisplay(act.deadline, timeFormat)}`,
             data: { activityId: act.id, reminderId: rem.id },
             sound: contentSound,
           },

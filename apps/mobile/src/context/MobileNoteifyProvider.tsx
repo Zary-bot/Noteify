@@ -7,34 +7,50 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 import type { User } from '@supabase/supabase-js';
 import {
+  FONT_FAMILY_OPTIONS,
+  FONT_SIZE_SCALES,
+  NoteifyStoreEngine,
+  resolveNoteifyPalette,
   type Activity,
   type ActivityDraftInput,
   type Category,
+  type FontFamilyId,
   type NoteifyPalette,
   type StoreState,
   type Tag,
   type ThemeMode,
   type UserPreferences,
-  NoteifyStoreEngine,
-  editorialDarkPalette,
-  editorialLightPalette,
 } from '@noteify/shared';
 import { createMobileSqliteAdapter } from '../lib/sqlite-adapter';
 import { getMobileSupabaseClient, isMobileSupabaseConfigured } from '../lib/supabase';
 import * as Notifications from 'expo-notifications';
 import {
   initializeMobileNotifications,
-  playMobileCustomOrSignatureAudio,
   registerExpoPushTokenWithSupabase,
   syncLocalDeviceAlarms,
 } from '../lib/notifications';
+import { playNotificationSound } from '../lib/sound-player';
+
+function resolvePlatformFontFamily(fontId: FontFamilyId | undefined): string | undefined {
+  if (!fontId || fontId === 'system') return undefined;
+  const opt = FONT_FAMILY_OPTIONS.find((o) => o.id === fontId);
+  if (!opt) return undefined;
+  return Platform.select({
+    ios: opt.iosFamily,
+    android: opt.androidFamily,
+    default: undefined,
+  });
+}
 
 interface MobileNoteifyContextValue {
   state: StoreState;
   palette: NoteifyPalette;
+  fontScale: number;
+  fontFamily: string | undefined;
+  scaled: (size: number) => number;
   user: User | null;
   supabaseReady: boolean;
   alarmsGranted: boolean;
@@ -82,8 +98,11 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
 
     const receivedSub = Notifications.addNotificationReceivedListener(() => {
       const prefs = engine.getState().preferences;
-      if (prefs.notificationSound === 'custom' && prefs.customSoundUri) {
-        void playMobileCustomOrSignatureAudio(prefs);
+      if (
+        prefs.bypassMute ||
+        (prefs.notificationSound === 'custom' && prefs.customSoundUri)
+      ) {
+        void playNotificationSound(prefs);
       }
     });
 
@@ -146,7 +165,29 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
         : 'light'
       : state.preferences.theme;
 
-  const palette = resolvedMode === 'dark' ? editorialDarkPalette : editorialLightPalette;
+  const palette = useMemo(
+    () =>
+      resolveNoteifyPalette(
+        resolvedMode,
+        state.preferences.colorTheme,
+        state.preferences.customAccentColor,
+        state.preferences.customBackgroundColor
+      ),
+    [
+      resolvedMode,
+      state.preferences.colorTheme,
+      state.preferences.customAccentColor,
+      state.preferences.customBackgroundColor,
+    ]
+  );
+
+  const fontScale = FONT_SIZE_SCALES[state.preferences.fontSize ?? 'medium'] ?? 1;
+  const fontFamily = resolvePlatformFontFamily(state.preferences.fontFamily);
+
+  const scaled = useCallback(
+    (size: number) => Math.round(size * fontScale * 10) / 10,
+    [fontScale]
+  );
 
   const syncAfterChange = useCallback(() => {
     const supabase = getMobileSupabaseClient();
@@ -272,6 +313,9 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
     () => ({
       state,
       palette,
+      fontScale,
+      fontFamily,
+      scaled,
       user,
       supabaseReady: isMobileSupabaseConfigured,
       alarmsGranted,
@@ -293,6 +337,9 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
     [
       state,
       palette,
+      fontScale,
+      fontFamily,
+      scaled,
       user,
       alarmsGranted,
       requestAlarmsPermission,

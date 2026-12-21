@@ -9,6 +9,8 @@ import {
   type Tag,
   type UserPreferences,
   type WorkspaceSnapshot,
+  DEFAULT_PREFERENCES,
+  UserPreferencesSchema,
   WorkspaceSnapshotSchema,
 } from './schemas';
 import {
@@ -61,16 +63,7 @@ export class NoteifyStoreEngine {
       tags: starter.tags,
       outbox: [],
       lastSyncedAt: null,
-      preferences: {
-        theme: 'system',
-        defaultDayReminder: true,
-        defaultHourReminder: true,
-        pushRemindersEnabled: true,
-        emailRemindersEnabled: false,
-        notificationSound: 'system',
-        customSoundName: null,
-        customSoundUri: null,
-      },
+      preferences: { ...DEFAULT_PREFERENCES },
       hydrated: false,
       syncStatus: 'offline-guest',
       syncError: null,
@@ -188,6 +181,7 @@ export class NoteifyStoreEngine {
       dayReminder: draft.dayReminder ?? this.state.preferences.defaultDayReminder,
       hourReminder: draft.hourReminder ?? this.state.preferences.defaultHourReminder,
       customReminder: draft.customReminder ?? null,
+      customReminders: draft.customReminders,
       channels,
     });
 
@@ -438,13 +432,22 @@ export class NoteifyStoreEngine {
   }
 
   public async updatePreferences(partial: Partial<UserPreferences>): Promise<void> {
-    const soundChanged =
-      partial.notificationSound !== undefined || partial.customSoundUri !== undefined;
+    const reminderPrefsChanged =
+      partial.notificationSound !== undefined ||
+      partial.customSoundUri !== undefined ||
+      partial.bypassMute !== undefined ||
+      partial.timeFormat !== undefined;
+    const merged = {
+      ...DEFAULT_PREFERENCES,
+      ...this.state.preferences,
+      ...partial,
+    };
+    const parsed = UserPreferencesSchema.safeParse(merged);
     this.state = {
       ...this.state,
-      preferences: { ...this.state.preferences, ...partial },
+      preferences: parsed.success ? parsed.data : merged,
     };
-    await this.persistAndEmit(soundChanged);
+    await this.persistAndEmit(reminderPrefsChanged);
   }
 
   /**
@@ -707,11 +710,48 @@ export class NoteifyStoreEngine {
         }
       }
 
+      // 5. Best-effort sync of user preferences with public.profiles (backward-compatible)
+      let nextPreferences = this.state.preferences;
+      try {
+        const { data: profileRow, error: profileErr } = await supabase
+          .from('profiles')
+          .select('preferences, updated_at')
+          .eq('id', userId)
+          .maybeSingle();
+
+        if (!profileErr && profileRow && profileRow.preferences) {
+          const parsedRemote = UserPreferencesSchema.safeParse({
+            ...DEFAULT_PREFERENCES,
+            ...this.state.preferences,
+            ...(profileRow.preferences as Record<string, unknown>),
+          });
+          if (parsedRemote.success && !this.state.lastSyncedAt) {
+            nextPreferences = parsedRemote.data;
+          }
+        }
+
+        if (!profileErr) {
+          await supabase
+            .from('profiles')
+            .update({
+              theme: nextPreferences.theme,
+              push_reminders_enabled: nextPreferences.pushRemindersEnabled,
+              email_reminders_enabled: nextPreferences.emailRemindersEnabled,
+              preferences: nextPreferences,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', userId);
+        }
+      } catch {
+        // Ignore if remote profiles table has not applied migration 0002 yet
+      }
+
       this.state = {
         ...this.state,
         categories: Array.from(catMap.values()),
         tags: Array.from(tagMap.values()),
         activities: Array.from(actMap.values()),
+        preferences: nextPreferences,
         outbox: [],
         lastSyncedAt: new Date().toISOString(),
         syncStatus: 'synced',

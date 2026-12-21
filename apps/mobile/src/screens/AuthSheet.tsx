@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -9,6 +12,7 @@ import {
 } from 'react-native';
 import { useMobileNoteify } from '../context/MobileNoteifyProvider';
 import { getMobileSupabaseClient } from '../lib/supabase';
+import { useKeyboardInset } from '../hooks/useKeyboardInset';
 
 interface AuthSheetProps {
   visible: boolean;
@@ -16,7 +20,8 @@ interface AuthSheetProps {
 }
 
 export function AuthSheet({ visible, onClose }: AuthSheetProps) {
-  const { state, palette } = useMobileNoteify();
+  const { state, palette, fontFamily, scaled } = useMobileNoteify();
+  const keyboardHeight = useKeyboardInset();
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -61,97 +66,172 @@ export function AuthSheet({ visible, onClose }: AuthSheetProps) {
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.root, { backgroundColor: palette.bgCanvas }]}>
-        <View style={styles.header}>
-          <Text style={{ fontSize: 18, fontWeight: '700', color: palette.textPrimary }}>
-            {mode === 'login' ? 'Sign in to Noteify' : 'Create Noteify Account'}
-          </Text>
-          <Pressable onPress={onClose}>
-            <Text style={{ color: palette.textSecondary, fontWeight: '600' }}>Close</Text>
-          </Pressable>
-        </View>
-
-        {guestCount > 0 && (
-          <View style={[styles.notice, { backgroundColor: palette.accentSageSoft }]}>
-            <Text style={{ color: palette.accentSage, fontSize: 13, fontWeight: '600' }}>
-              {guestCount} offline {guestCount === 1 ? 'activity' : 'activities'} on this
-              phone will merge automatically into your cloud desk.
+      <KeyboardAvoidingView
+        style={[styles.root, { backgroundColor: palette.bgCanvas }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: 40 + keyboardHeight },
+          ]}
+        >
+          <View style={styles.header}>
+            <Text
+              style={{
+                fontSize: scaled(18),
+                fontFamily,
+                fontWeight: '700',
+                color: palette.textPrimary,
+              }}
+            >
+              {mode === 'login' ? 'Sign in to Noteify' : 'Create Noteify Account'}
             </Text>
+            <Pressable onPress={onClose}>
+              <Text
+                style={{
+                  fontSize: scaled(14.5),
+                  fontFamily,
+                  color: palette.textSecondary,
+                  fontWeight: '600',
+                }}
+              >
+                Close
+              </Text>
+            </Pressable>
           </View>
-        )}
 
-        {message && (
-          <View style={[styles.notice, { backgroundColor: palette.accentCoralSoft }]}>
-            <Text style={{ color: palette.accentCoral, fontSize: 13 }}>{message}</Text>
-          </View>
-        )}
+          {guestCount > 0 && (
+            <View style={[styles.notice, { backgroundColor: palette.accentSageSoft }]}>
+              <Text
+                style={{
+                  color: palette.accentSage,
+                  fontSize: scaled(13),
+                  fontFamily,
+                  fontWeight: '600',
+                }}
+              >
+                {guestCount} offline {guestCount === 1 ? 'activity' : 'activities'} on this
+                phone will merge automatically into your cloud desk.
+              </Text>
+            </View>
+          )}
 
-        <Text style={[styles.label, { color: palette.textPrimary }]}>Email</Text>
-        <TextInput
-          autoCapitalize="none"
-          keyboardType="email-address"
-          placeholder="you@example.com"
-          placeholderTextColor={palette.textMuted}
-          value={email}
-          onChangeText={setEmail}
-          style={[
-            styles.input,
-            {
-              backgroundColor: palette.bgSurface,
-              borderColor: palette.borderSubtle,
-              color: palette.textPrimary,
-            },
-          ]}
-        />
+          {message && (
+            <View style={[styles.notice, { backgroundColor: palette.accentCoralSoft }]}>
+              <Text
+                style={{
+                  color: palette.accentCoral,
+                  fontSize: scaled(13),
+                  fontFamily,
+                }}
+              >
+                {message}
+              </Text>
+            </View>
+          )}
 
-        <Text style={[styles.label, { color: palette.textPrimary }]}>Password</Text>
-        <TextInput
-          secureTextEntry
-          placeholder="At least 6 characters"
-          placeholderTextColor={palette.textMuted}
-          value={password}
-          onChangeText={setPassword}
-          style={[
-            styles.input,
-            {
-              backgroundColor: palette.bgSurface,
-              borderColor: palette.borderSubtle,
-              color: palette.textPrimary,
-            },
-          ]}
-        />
-
-        <Pressable
-          disabled={loading}
-          onPress={() => void handleSubmit()}
-          style={[styles.primaryBtn, { backgroundColor: palette.accentCoral }]}
-        >
-          <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 15 }}>
-            {loading
-              ? 'Connecting...'
-              : mode === 'login'
-              ? 'Sign in & Sync'
-              : 'Create Account'}
+          <Text
+            style={[
+              styles.label,
+              { color: palette.textPrimary, fontSize: scaled(13), fontFamily },
+            ]}
+          >
+            Email
           </Text>
-        </Pressable>
+          <TextInput
+            autoCapitalize="none"
+            keyboardType="email-address"
+            placeholder="you@example.com"
+            placeholderTextColor={palette.textMuted}
+            value={email}
+            onChangeText={setEmail}
+            style={[
+              styles.input,
+              {
+                backgroundColor: palette.bgSurface,
+                borderColor: palette.borderSubtle,
+                color: palette.textPrimary,
+                fontSize: scaled(15),
+                fontFamily,
+              },
+            ]}
+          />
 
-        <Pressable
-          onPress={() => setMode((m) => (m === 'login' ? 'signup' : 'login'))}
-          style={{ marginTop: 14, alignItems: 'center' }}
-        >
-          <Text style={{ color: palette.accentCoral, fontWeight: '600', fontSize: 13.5 }}>
-            {mode === 'login'
-              ? 'Need an account? Sign up'
-              : 'Already have an account? Sign in'}
+          <Text
+            style={[
+              styles.label,
+              { color: palette.textPrimary, fontSize: scaled(13), fontFamily },
+            ]}
+          >
+            Password
           </Text>
-        </Pressable>
-      </View>
+          <TextInput
+            secureTextEntry
+            placeholder="At least 6 characters"
+            placeholderTextColor={palette.textMuted}
+            value={password}
+            onChangeText={setPassword}
+            style={[
+              styles.input,
+              {
+                backgroundColor: palette.bgSurface,
+                borderColor: palette.borderSubtle,
+                color: palette.textPrimary,
+                fontSize: scaled(15),
+                fontFamily,
+              },
+            ]}
+          />
+
+          <Pressable
+            disabled={loading}
+            onPress={() => void handleSubmit()}
+            style={[styles.primaryBtn, { backgroundColor: palette.accentCoral }]}
+          >
+            <Text
+              style={{
+                color: '#FFFFFF',
+                fontWeight: '700',
+                fontSize: scaled(15),
+                fontFamily,
+              }}
+            >
+              {loading
+                ? 'Connecting...'
+                : mode === 'login'
+                ? 'Sign in & Sync'
+                : 'Create Account'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setMode((m) => (m === 'login' ? 'signup' : 'login'))}
+            style={{ marginTop: 14, alignItems: 'center' }}
+          >
+            <Text
+              style={{
+                color: palette.accentCoral,
+                fontWeight: '600',
+                fontSize: scaled(13.5),
+                fontFamily,
+              }}
+            >
+              {mode === 'login'
+                ? 'Need an account? Sign up'
+                : 'Already have an account? Sign in'}
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, padding: 22, paddingTop: 54 },
+  root: { flex: 1 },
+  scrollContent: { padding: 22, paddingTop: 54 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -159,13 +239,12 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   notice: { padding: 12, borderRadius: 12, marginBottom: 14 },
-  label: { fontSize: 13, fontWeight: '700', marginBottom: 6, marginTop: 8 },
+  label: { fontWeight: '700', marginBottom: 6, marginTop: 8 },
   input: {
     borderWidth: 1,
     borderRadius: 11,
     paddingHorizontal: 13,
     paddingVertical: 11,
-    fontSize: 15,
   },
   primaryBtn: {
     marginTop: 18,

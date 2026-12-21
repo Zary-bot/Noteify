@@ -1,4 +1,5 @@
 import {
+  DEFAULT_PREFERENCES,
   type Activity,
   type LocalStorageAdapter,
   type WorkspaceSnapshot,
@@ -90,16 +91,7 @@ function migrateLegacyLocalStorageNotes(): WorkspaceSnapshot | null {
       tags: starter.tags,
       outbox: [],
       lastSyncedAt: null,
-      preferences: {
-        theme: 'system',
-        defaultDayReminder: true,
-        defaultHourReminder: true,
-        pushRemindersEnabled: true,
-        emailRemindersEnabled: false,
-        notificationSound: 'system',
-        customSoundName: null,
-        customSoundUri: null,
-      },
+      preferences: { ...DEFAULT_PREFERENCES },
     };
   } catch {
     return null;

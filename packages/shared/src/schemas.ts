@@ -30,13 +30,22 @@ export type NotificationChannel = z.infer<typeof NotificationChannelSchema>;
 export const ReminderUnitSchema = z.enum(['minutes', 'hours', 'days']);
 export type ReminderUnit = z.infer<typeof ReminderUnitSchema>;
 
+export const MAX_REMINDER_OFFSET_MINUTES = 525_600; // 365 days (1 year)
+
+export const ReminderOffsetSchema = z.object({
+  minutesBefore: z.number().int().min(0).max(MAX_REMINDER_OFFSET_MINUTES),
+  label: z.string().optional(),
+  enabled: z.boolean().default(true),
+});
+export type ReminderOffset = z.infer<typeof ReminderOffsetSchema>;
+
 export const ReminderSchema = z.object({
   id: z.string(),
   activityId: z.string(),
   label: z.string(),
   value: z.number().int().min(0),
   unit: ReminderUnitSchema,
-  offsetMinutes: z.number().int().min(0),
+  offsetMinutes: z.number().int().min(0).max(MAX_REMINDER_OFFSET_MINUTES),
   channels: z.array(NotificationChannelSchema).default(['local']),
   triggerAt: z.string(),
   sentAt: z.string().nullable().default(null),
@@ -58,7 +67,7 @@ export const CategorySchema = z.object({
   id: z.string(),
   userId: z.string().nullable().default(null),
   name: z.string().min(1).max(50),
-  color: z.string().default('#D97757'),
+  color: z.string().default('#C48F28'),
   icon: z.string().default('folder'),
   sortOrder: z.number().int().default(0),
   updatedAt: z.string(),
@@ -70,7 +79,7 @@ export const TagSchema = z.object({
   id: z.string(),
   userId: z.string().nullable().default(null),
   name: z.string().min(1).max(40),
-  color: z.string().default('#6E8B74'),
+  color: z.string().default('#1B5E32'),
   updatedAt: z.string(),
   deletedAt: z.string().nullable().default(null),
 });
@@ -101,8 +110,34 @@ export type Activity = z.infer<typeof ActivitySchema>;
 export const NotificationSoundModeSchema = z.enum(['system', 'signature', 'custom']);
 export type NotificationSoundMode = z.infer<typeof NotificationSoundModeSchema>;
 
+export const ColorThemeIdSchema = z.enum([
+  'ivory-gold',
+  'warm-editorial',
+  'ocean-slate',
+  'rose-linen',
+  'midnight-jade',
+  'custom',
+]);
+export type ColorThemeId = z.infer<typeof ColorThemeIdSchema>;
+
+export const FontFamilyIdSchema = z.enum(['system', 'serif', 'sans', 'mono', 'rounded']);
+export type FontFamilyId = z.infer<typeof FontFamilyIdSchema>;
+
+export const FontSizeIdSchema = z.enum(['small', 'medium', 'large', 'xlarge']);
+export type FontSizeId = z.infer<typeof FontSizeIdSchema>;
+
+export const TimeFormatSchema = z.enum(['12h', '24h']);
+export type TimeFormat = z.infer<typeof TimeFormatSchema>;
+
 export const UserPreferencesSchema = z.object({
   theme: z.enum(['light', 'dark', 'system']).default('system'),
+  colorTheme: ColorThemeIdSchema.default('ivory-gold'),
+  customAccentColor: z.string().nullable().default(null),
+  customBackgroundColor: z.string().nullable().default(null),
+  fontFamily: FontFamilyIdSchema.default('system'),
+  fontSize: FontSizeIdSchema.default('medium'),
+  timeFormat: TimeFormatSchema.default('12h'),
+  bypassMute: z.boolean().default(true),
   defaultDayReminder: z.boolean().default(true),
   defaultHourReminder: z.boolean().default(true),
   pushRemindersEnabled: z.boolean().default(true),
@@ -112,6 +147,24 @@ export const UserPreferencesSchema = z.object({
   customSoundUri: z.string().nullable().default(null),
 });
 export type UserPreferences = z.infer<typeof UserPreferencesSchema>;
+
+export const DEFAULT_PREFERENCES: UserPreferences = {
+  theme: 'system',
+  colorTheme: 'ivory-gold',
+  customAccentColor: null,
+  customBackgroundColor: null,
+  fontFamily: 'system',
+  fontSize: 'medium',
+  timeFormat: '12h',
+  bypassMute: true,
+  defaultDayReminder: true,
+  defaultHourReminder: true,
+  pushRemindersEnabled: true,
+  emailRemindersEnabled: false,
+  notificationSound: 'system',
+  customSoundName: null,
+  customSoundUri: null,
+};
 
 export const OutboxEntitySchema = z.enum(['activity', 'category', 'tag']);
 export type OutboxEntity = z.infer<typeof OutboxEntitySchema>;
@@ -131,16 +184,7 @@ export const WorkspaceSnapshotSchema = z.object({
   tags: z.array(TagSchema).default([]),
   outbox: z.array(OutboxMutationSchema).default([]),
   lastSyncedAt: z.string().nullable().default(null),
-  preferences: UserPreferencesSchema.default({
-    theme: 'system',
-    defaultDayReminder: true,
-    defaultHourReminder: true,
-    pushRemindersEnabled: true,
-    emailRemindersEnabled: false,
-    notificationSound: 'system',
-    customSoundName: null,
-    customSoundUri: null,
-  }),
+  preferences: UserPreferencesSchema.default(DEFAULT_PREFERENCES),
 });
 export type WorkspaceSnapshot = z.infer<typeof WorkspaceSnapshotSchema>;
 
@@ -161,5 +205,10 @@ export interface ActivityDraftInput {
     value: number;
     unit: ReminderUnit;
   } | null;
+  customReminders?: Array<{
+    minutesBefore: number;
+    enabled?: boolean;
+    label?: string;
+  }>;
   channels?: NotificationChannel[];
 }

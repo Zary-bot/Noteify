@@ -3,7 +3,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   type Activity,
-  formatDeadlineDisplay,
+  type TimeFormat,
+  formatTimeDisplay,
   groupActivitiesByDate,
   toLocalDateKey,
 } from '@noteify/shared';
@@ -11,6 +12,7 @@ import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 
 interface CalendarTimelineViewProps {
   activities: Activity[];
+  timeFormat?: TimeFormat;
   onSelectEdit: (activity: Activity) => void;
   onToggleComplete: (activityId: string) => void;
   onQuickAddDate: (dateKey: string) => void;
@@ -20,6 +22,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function CalendarTimelineView({
   activities,
+  timeFormat = '12h',
   onSelectEdit,
   onToggleComplete,
   onQuickAddDate,
@@ -229,7 +232,7 @@ export function CalendarTimelineView({
                     </button>
                   </div>
                   <span className="mono-text" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    {new Date(act.deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {formatTimeDisplay(act.deadline, timeFormat)}
                   </span>
                 </div>
               ))}
@@ -279,7 +282,7 @@ export function CalendarTimelineView({
                           {item.title}
                         </span>
                         <span style={{ color: 'var(--text-muted)', fontSize: '0.77rem' }}>
-                          {formatDeadlineDisplay(item.deadline).split(',').pop()}
+                          {formatTimeDisplay(item.deadline, timeFormat)}
                         </span>
                       </button>
                     ))}

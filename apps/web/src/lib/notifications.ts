@@ -1,4 +1,4 @@
-import type { Activity, UserPreferences } from '@noteify/shared';
+import { formatDeadlineDisplay, type Activity, type UserPreferences } from '@noteify/shared';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 const MAX_SET_TIMEOUT_MS = 2_147_483_647;
@@ -49,7 +49,7 @@ export function scheduleBrowserReminders(
             preferences?.notificationSound === 'signature';
 
           new Notification(`${act.title} — ${rem.label}`, {
-            body: `Due ${new Date(act.deadline).toLocaleString()}`,
+            body: `Due ${formatDeadlineDisplay(act.deadline, preferences?.timeFormat)}`,
             tag: `${act.id}-${rem.id}`,
             silent: useCustomOrSignatureAudio,
           });

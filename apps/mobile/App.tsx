@@ -32,7 +32,7 @@ const TABS: Array<{ id: MobileTab; label: string }> = [
 ];
 
 function MobileShell() {
-  const { palette } = useMobileNoteify();
+  const { palette, fontFamily, scaled } = useMobileNoteify();
 
   const [tab, setTab] = useState<MobileTab>('upcoming');
   const [tabBarWidth, setTabBarWidth] = useState(0);
@@ -143,7 +143,7 @@ function MobileShell() {
               onPress={() => openCreate(null)}
               style={[styles.fab, { backgroundColor: palette.accentCoral }]}
             >
-              <Text style={styles.fabText}>+</Text>
+              <Text style={[styles.fabText, fontFamily ? { fontFamily } : null]}>+</Text>
             </SpringPressable>
           </View>
         )}
@@ -185,7 +185,8 @@ function MobileShell() {
               >
                 <Text
                   style={{
-                    fontSize: 12.5,
+                    fontSize: scaled(12.5),
+                    fontFamily,
                     fontWeight: active ? '700' : '500',
                     color: active ? palette.accentCoral : palette.textMuted,
                   }}
