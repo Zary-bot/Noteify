@@ -1,8 +1,21 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import type { NotificationSoundMode, ThemeMode } from '@noteify/shared';
-import { RefreshCw, Upload, Volume2, X } from 'lucide-react';
+import {
+  COLOR_THEME_OPTIONS,
+  FONT_FAMILY_OPTIONS,
+  FONT_SIZE_OPTIONS,
+  FONT_SIZE_SCALES,
+  isValidHexColor,
+  normalizeHexColor,
+  type ColorThemeId,
+  type FontFamilyId,
+  type FontSizeId,
+  type NotificationSoundMode,
+  type ThemeMode,
+  type TimeFormat,
+} from '@noteify/shared';
+import { Palette, RefreshCw, RotateCcw, Type, Upload, Volume2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useNoteify } from '@/context/NoteifyProvider';
 import { playWebReminderSound } from '@/lib/notifications';
@@ -14,9 +27,25 @@ interface SettingsModalProps {
 
 const MAX_AUDIO_BYTES = 3 * 1024 * 1024; // 3 MB
 
+function getPreviewFontStack(fontFamily: FontFamilyId): string {
+  switch (fontFamily) {
+    case 'sans':
+      return 'var(--font-sans), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif';
+    case 'serif':
+      return 'var(--font-serif), Georgia, Cambria, serif';
+    case 'mono':
+      return 'var(--font-mono), "JetBrains Mono", ui-monospace, monospace';
+    default: {
+      const opt = FONT_FAMILY_OPTIONS.find((item) => item.id === fontFamily);
+      return opt?.webStack ?? 'system-ui, sans-serif';
+    }
+  }
+}
+
 export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const {
     state,
+    resolvedTheme,
     user,
     supabaseReady,
     notificationPermission,
@@ -29,8 +58,64 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [soundNotice, setSoundNotice] = useState<string | null>(null);
+  const [accentHexDraft, setAccentHexDraft] = useState<string | null>(null);
+  const [bgHexDraft, setBgHexDraft] = useState<string | null>(null);
 
   if (!open) return null;
+
+  const prefs = state.preferences;
+  const activeAccentHex =
+    prefs.customAccentColor ?? (resolvedTheme === 'dark' ? '#DDA73C' : '#C48F28');
+  const activeBgHex =
+    prefs.customBackgroundColor ?? (resolvedTheme === 'dark' ? '#101A14' : '#E4EBD2');
+  const accentInputValue = accentHexDraft ?? activeAccentHex;
+  const bgInputValue = bgHexDraft ?? activeBgHex;
+
+  const handleSelectColorTheme = (themeId: ColorThemeId) => {
+    setAccentHexDraft(null);
+    setBgHexDraft(null);
+    if (themeId === 'custom') {
+      void updatePreferences({
+        colorTheme: 'custom',
+        customAccentColor: prefs.customAccentColor ?? activeAccentHex,
+        customBackgroundColor: prefs.customBackgroundColor ?? activeBgHex,
+      });
+      return;
+    }
+    void updatePreferences({ colorTheme: themeId });
+  };
+
+  const handleAccentColorPick = (raw: string) => {
+    const normalized = normalizeHexColor(raw);
+    if (normalized) {
+      setAccentHexDraft(null);
+      void updatePreferences({
+        colorTheme: 'custom',
+        customAccentColor: normalized,
+      });
+    }
+  };
+
+  const handleBgColorPick = (raw: string) => {
+    const normalized = normalizeHexColor(raw);
+    if (normalized) {
+      setBgHexDraft(null);
+      void updatePreferences({
+        colorTheme: 'custom',
+        customBackgroundColor: normalized,
+      });
+    }
+  };
+
+  const handleResetIvoryGold = () => {
+    setAccentHexDraft(null);
+    setBgHexDraft(null);
+    void updatePreferences({
+      colorTheme: 'ivory-gold',
+      customAccentColor: null,
+      customBackgroundColor: null,
+    });
+  };
 
   const handleUploadCustomSound = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSoundNotice(null);
@@ -60,14 +145,14 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   };
 
   const handleTestSound = () => {
-    void playWebReminderSound(state.preferences);
+    void playWebReminderSound(prefs);
   };
 
   const handleExportJson = () => {
     const payload = JSON.stringify(
       {
         exportedAt: new Date().toISOString(),
-        version: '2.0.0',
+        version: '2.3.0',
         activities: state.activities.filter((a) => !a.deletedAt),
         categories: state.categories.filter((c) => !c.deletedAt),
         tags: state.tags.filter((t) => !t.deletedAt),
@@ -84,6 +169,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     URL.revokeObjectURL(url);
   };
 
+  const previewScale = FONT_SIZE_SCALES[prefs.fontSize] ?? 1;
+
   return (
     <div
       className="modal-overlay"
@@ -98,7 +185,11 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         <div className="modal-header">
           <div>
             <p className="eyebrow">Preferences & Cloud Sync</p>
-            <h2 id="settings-modal-title" className="serif-heading" style={{ margin: 0, fontSize: '1.6rem' }}>
+            <h2
+              id="settings-modal-title"
+              className="serif-heading"
+              style={{ margin: 0, fontSize: '1.6rem' }}
+            >
               Desk settings
             </h2>
           </div>
@@ -114,23 +205,279 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         </div>
 
         <div className="form-stack">
-          {/* Appearance */}
+          {/* Appearance Mode */}
           <section>
-            <span className="field-label">Appearance</span>
+            <span className="field-label">Appearance mode</span>
             <div className="pill-row">
               {(['light', 'dark', 'system'] as ThemeMode[]).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   id={`theme-option-${mode}`}
-                  className={`filter-pill ${state.preferences.theme === mode ? 'is-active' : ''}`}
+                  className={`filter-pill ${prefs.theme === mode ? 'is-active' : ''}`}
                   onClick={() => void setThemeMode(mode)}
                 >
                   {mode === 'light'
-                    ? 'Warm Paper (Light)'
+                    ? 'Light'
                     : mode === 'dark'
-                    ? 'Warm Espresso (Dark)'
+                    ? 'Dark'
                     : 'Match System'}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* UI Color & Theme Customization */}
+          <section
+            style={{
+              padding: '1rem',
+              borderRadius: '14px',
+              border: '1px solid var(--border-subtle)',
+              display: 'grid',
+              gap: '0.75rem',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.5rem',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Palette size={16} style={{ color: 'var(--accent-coral)' }} />
+                <span style={{ fontWeight: 600, fontSize: '0.92rem' }}>
+                  UI Color & Theme
+                </span>
+              </div>
+              <button
+                type="button"
+                id="settings-reset-ivory-gold"
+                className="btn btn-ghost btn-sm"
+                onClick={handleResetIvoryGold}
+              >
+                <RotateCcw size={13} /> Reset to Ivory & Gold
+              </button>
+            </div>
+
+            <div className="theme-swatch-grid">
+              {COLOR_THEME_OPTIONS.map((opt) => {
+                const isActive = prefs.colorTheme === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    id={`color-theme-${opt.id}`}
+                    className={`theme-swatch-card ${isActive ? 'is-active' : ''}`}
+                    onClick={() => handleSelectColorTheme(opt.id)}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>{opt.label}</div>
+                      <div
+                        style={{
+                          fontSize: '0.72rem',
+                          color: 'var(--text-muted)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {opt.id === 'ivory-gold' ? 'Default theme' : opt.description}
+                      </div>
+                    </div>
+                    <span className="theme-swatch-dots" aria-hidden="true">
+                      <span
+                        className="theme-swatch-dot"
+                        style={{ background: opt.previewCanvas }}
+                      />
+                      <span
+                        className="theme-swatch-dot"
+                        style={{ background: opt.previewAccent }}
+                      />
+                      <span
+                        className="theme-swatch-dot"
+                        style={{ background: opt.previewSecondary }}
+                      />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="form-row-2">
+              <div>
+                <label className="field-label" htmlFor="custom-accent-hex">
+                  Custom accent color
+                </label>
+                <div className="color-picker-row">
+                  <input
+                    id="custom-accent-picker"
+                    type="color"
+                    className="color-swatch-input"
+                    aria-label="Pick custom accent color"
+                    value={activeAccentHex}
+                    onChange={(e) => handleAccentColorPick(e.target.value)}
+                  />
+                  <input
+                    id="custom-accent-hex"
+                    className="input mono-text"
+                    style={{ fontSize: '0.84rem', padding: '0.46rem 0.65rem' }}
+                    value={accentInputValue}
+                    placeholder="#C48F28"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAccentHexDraft(val);
+                      if (isValidHexColor(val)) {
+                        const norm = normalizeHexColor(val);
+                        if (norm) {
+                          void updatePreferences({
+                            colorTheme: 'custom',
+                            customAccentColor: norm,
+                          });
+                        }
+                      }
+                    }}
+                    onBlur={() => setAccentHexDraft(null)}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="field-label" htmlFor="custom-bg-hex">
+                  Custom background color
+                </label>
+                <div className="color-picker-row">
+                  <input
+                    id="custom-bg-picker"
+                    type="color"
+                    className="color-swatch-input"
+                    aria-label="Pick custom background color"
+                    value={activeBgHex}
+                    onChange={(e) => handleBgColorPick(e.target.value)}
+                  />
+                  <input
+                    id="custom-bg-hex"
+                    className="input mono-text"
+                    style={{ fontSize: '0.84rem', padding: '0.46rem 0.65rem' }}
+                    value={bgInputValue}
+                    placeholder="#E4EBD2"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setBgHexDraft(val);
+                      if (isValidHexColor(val)) {
+                        const norm = normalizeHexColor(val);
+                        if (norm) {
+                          void updatePreferences({
+                            colorTheme: 'custom',
+                            customBackgroundColor: norm,
+                          });
+                        }
+                      }
+                    }}
+                    onBlur={() => setBgHexDraft(null)}
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Typography: Font Family & Font Size */}
+          <section
+            style={{
+              padding: '1rem',
+              borderRadius: '14px',
+              border: '1px solid var(--border-subtle)',
+              display: 'grid',
+              gap: '0.75rem',
+            }}
+          >
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+              <Type size={16} style={{ color: 'var(--accent-coral)' }} />
+              <span style={{ fontWeight: 600, fontSize: '0.92rem' }}>
+                Fonts & Text Size
+              </span>
+            </div>
+
+            <div>
+              <span className="field-label">Font family</span>
+              <div className="pill-row">
+                {FONT_FAMILY_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    id={`font-family-${opt.id}`}
+                    className={`filter-pill ${prefs.fontFamily === opt.id ? 'is-active' : ''}`}
+                    style={{ fontFamily: getPreviewFontStack(opt.id) }}
+                    onClick={() => void updatePreferences({ fontFamily: opt.id as FontFamilyId })}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <span className="field-label">Font size</span>
+              <div className="pill-row">
+                {FONT_SIZE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    id={`font-size-${opt.id}`}
+                    className={`filter-pill ${prefs.fontSize === opt.id ? 'is-active' : ''}`}
+                    onClick={() => void updatePreferences({ fontSize: opt.id as FontSizeId })}
+                  >
+                    {opt.label} ({Math.round(opt.scale * 100)}%)
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div
+              className="font-preview-box"
+              style={{ fontFamily: getPreviewFontStack(prefs.fontFamily) }}
+            >
+              <div
+                style={{
+                  fontWeight: 700,
+                  fontSize: `${(1.02 * previewScale).toFixed(2)}rem`,
+                  marginBottom: '0.2rem',
+                }}
+              >
+                Live typography preview
+              </div>
+              <div
+                style={{
+                  fontSize: `${(0.86 * previewScale).toFixed(2)}rem`,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                Submit quarterly roadmap brief · Due tomorrow at{' '}
+                {prefs.timeFormat === '24h' ? '14:30' : '2:30 PM'}
+              </div>
+            </div>
+          </section>
+
+          {/* Time Format */}
+          <section>
+            <span className="field-label">Time format</span>
+            <div className="pill-row">
+              {(
+                [
+                  { id: '12h', label: '12-Hour (2:30 PM)' },
+                  { id: '24h', label: '24-Hour (14:30)' },
+                ] as Array<{ id: TimeFormat; label: string }>
+              ).map((fmt) => (
+                <button
+                  key={fmt.id}
+                  type="button"
+                  id={`time-format-${fmt.id}`}
+                  className={`filter-pill ${prefs.timeFormat === fmt.id ? 'is-active' : ''}`}
+                  onClick={() => void updatePreferences({ timeFormat: fmt.id })}
+                >
+                  {fmt.label}
                 </button>
               ))}
             </div>
@@ -146,7 +493,15 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               gap: '0.7rem',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+              }}
+            >
               <div>
                 <div style={{ fontWeight: 600, fontSize: '0.92rem' }}>Notification sound</div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
@@ -170,8 +525,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   { id: 'signature', label: 'Signature Chime (2.6s)' },
                   {
                     id: 'custom',
-                    label: state.preferences.customSoundName
-                      ? `Custom (${state.preferences.customSoundName.slice(0, 18)})`
+                    label: prefs.customSoundName
+                      ? `Custom (${prefs.customSoundName.slice(0, 18)})`
                       : 'Custom Sound',
                   },
                 ] as Array<{ id: NotificationSoundMode; label: string }>
@@ -181,10 +536,10 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   type="button"
                   id={`sound-option-${opt.id}`}
                   className={`filter-pill ${
-                    state.preferences.notificationSound === opt.id ? 'is-active' : ''
+                    prefs.notificationSound === opt.id ? 'is-active' : ''
                   }`}
                   onClick={() => {
-                    if (opt.id === 'custom' && !state.preferences.customSoundUri) {
+                    if (opt.id === 'custom' && !prefs.customSoundUri) {
                       fileInputRef.current?.click();
                       return;
                     }
@@ -212,12 +567,12 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Upload size={14} />{' '}
-                {state.preferences.customSoundName
+                {prefs.customSoundName
                   ? 'Replace custom sound'
                   : 'Add custom sound (.mp3, .wav, .ogg)'}
               </button>
 
-              {state.preferences.customSoundName && (
+              {prefs.customSoundName && (
                 <button
                   type="button"
                   id="clear-custom-sound-btn"
@@ -273,8 +628,20 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.87rem' }}>
               <input
+                id="settings-bypass-mute-checkbox"
                 type="checkbox"
-                checked={state.preferences.defaultDayReminder}
+                checked={prefs.bypassMute}
+                onChange={(e) =>
+                  void updatePreferences({ bypassMute: e.target.checked })
+                }
+              />
+              Play sound even when muted (mobile alarm channel)
+            </label>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.87rem' }}>
+              <input
+                type="checkbox"
+                checked={prefs.defaultDayReminder}
                 onChange={(e) =>
                   void updatePreferences({ defaultDayReminder: e.target.checked })
                 }
@@ -285,7 +652,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.87rem' }}>
               <input
                 type="checkbox"
-                checked={state.preferences.defaultHourReminder}
+                checked={prefs.defaultHourReminder}
                 onChange={(e) =>
                   void updatePreferences({ defaultHourReminder: e.target.checked })
                 }
@@ -296,7 +663,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.87rem' }}>
               <input
                 type="checkbox"
-                checked={state.preferences.pushRemindersEnabled}
+                checked={prefs.pushRemindersEnabled}
                 onChange={(e) =>
                   void updatePreferences({ pushRemindersEnabled: e.target.checked })
                 }
@@ -307,7 +674,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', fontSize: '0.87rem' }}>
               <input
                 type="checkbox"
-                checked={state.preferences.emailRemindersEnabled}
+                checked={prefs.emailRemindersEnabled}
                 onChange={(e) =>
                   void updatePreferences({ emailRemindersEnabled: e.target.checked })
                 }

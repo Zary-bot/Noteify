@@ -3,6 +3,8 @@ import {
   Animated,
   Easing,
   FlatList,
+  Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +14,7 @@ import {
 import {
   PRIORITY_META,
   type Activity,
+  type ActivitySortMode,
   type ActivityViewFilter,
   type Priority,
   filterAndSortActivities,
@@ -36,10 +39,18 @@ const VIEW_ORDER: ActivityViewFilter[] = [
   'all',
 ];
 
+const SORT_OPTIONS: Array<{ id: ActivitySortMode; label: string }> = [
+  { id: 'deadline', label: 'Deadline' },
+  { id: 'priority', label: 'Priority' },
+  { id: 'updated', label: 'Recently Updated' },
+];
+
 export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
   const {
     state,
     palette,
+    fontFamily,
+    scaled,
     toggleComplete,
     toggleArchived,
     toggleSubtask,
@@ -48,6 +59,10 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
 
   const [view, setView] = useState<ActivityViewFilter>('upcoming');
   const [priorityFilter, setPriorityFilter] = useState<Priority | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<ActivitySortMode>('deadline');
+  const [filterOpen, setFilterOpen] = useState(false);
   const [search, setSearch] = useState('');
 
   const prevViewIndex = useRef(0);
@@ -84,14 +99,32 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
     listOpacity.setValue(1);
   }, [listSlideX, listOpacity]);
 
-  const categoriesMap = useMemo(
-    () => new Map(state.categories.filter((c) => !c.deletedAt).map((c) => [c.id, c])),
+  const categories = useMemo(
+    () => state.categories.filter((c) => !c.deletedAt),
     [state.categories]
   );
-  const tagsMap = useMemo(
-    () => new Map(state.tags.filter((t) => !t.deletedAt).map((t) => [t.id, t])),
+  const tags = useMemo(
+    () => state.tags.filter((t) => !t.deletedAt),
     [state.tags]
   );
+  const categoriesMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+  const tagsMap = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
+
+  const activeFilterCount =
+    (priorityFilter ? 1 : 0) +
+    (categoryFilter ? 1 : 0) +
+    (tagFilter ? 1 : 0) +
+    (sortBy !== 'deadline' ? 1 : 0);
+
+  const resetFilters = () => {
+    setPriorityFilter(null);
+    setCategoryFilter(null);
+    setTagFilter(null);
+    setSortBy('deadline');
+  };
 
   const items = useMemo(
     () =>
@@ -99,34 +132,98 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
         search,
         view,
         priority: priorityFilter,
-        sortBy: 'deadline',
+        categoryId: categoryFilter,
+        tagId: tagFilter,
+        sortBy,
       }),
-    [state.activities, search, view, priorityFilter]
+    [state.activities, search, view, priorityFilter, categoryFilter, tagFilter, sortBy]
   );
+
+  const timeFormat = state.preferences.timeFormat ?? '12h';
 
   return (
     <View style={[styles.root, { backgroundColor: palette.bgCanvas }]}>
       <View style={styles.headerBlock}>
-        <Text style={[styles.eyebrow, { color: palette.accentCoral }]}>
+        <Text
+          style={[
+            styles.eyebrow,
+            { color: palette.accentCoral, fontSize: scaled(11), fontFamily },
+          ]}
+        >
           PERSONAL DEADLINE DESK
         </Text>
-        <Text style={[styles.title, { color: palette.textPrimary }]}>Upcoming</Text>
-
-        <TextInput
-          placeholder="Search deadlines, Markdown notes, subtasks..."
-          placeholderTextColor={palette.textMuted}
-          value={search}
-          onChangeText={setSearch}
+        <Text
           style={[
-            styles.searchInput,
-            {
-              backgroundColor: palette.bgSurface,
-              borderColor: palette.borderSubtle,
-              color: palette.textPrimary,
-            },
+            styles.title,
+            { color: palette.textPrimary, fontSize: scaled(28), fontFamily },
           ]}
-        />
+        >
+          Upcoming
+        </Text>
 
+        {/* Search + Filter Button Row */}
+        <View style={styles.searchRow}>
+          <TextInput
+            placeholder="Search deadlines, Markdown notes, subtasks..."
+            placeholderTextColor={palette.textMuted}
+            value={search}
+            onChangeText={setSearch}
+            style={[
+              styles.searchInput,
+              {
+                flex: 1,
+                backgroundColor: palette.bgSurface,
+                borderColor: palette.borderSubtle,
+                color: palette.textPrimary,
+                fontSize: scaled(14),
+                fontFamily,
+              },
+            ]}
+          />
+
+          <SpringPressable
+            accessibilityLabel="Filter activities"
+            haptic="selection"
+            scaleTo={0.93}
+            onPress={() => setFilterOpen(true)}
+            style={[
+              styles.filterBtn,
+              {
+                backgroundColor:
+                  activeFilterCount > 0 ? palette.accentCoral : palette.bgSurface,
+                borderColor:
+                  activeFilterCount > 0 ? palette.accentCoral : palette.borderSubtle,
+              },
+            ]}
+          >
+            <Text
+              style={{
+                fontSize: scaled(13),
+                fontFamily,
+                fontWeight: '700',
+                color: activeFilterCount > 0 ? '#FFFFFF' : palette.textPrimary,
+              }}
+            >
+              Filter
+            </Text>
+            {activeFilterCount > 0 && (
+              <View style={styles.filterBadge}>
+                <Text
+                  style={{
+                    fontSize: scaled(11),
+                    fontFamily,
+                    fontWeight: '800',
+                    color: palette.accentCoral,
+                  }}
+                >
+                  {activeFilterCount}
+                </Text>
+              </View>
+            )}
+          </SpringPressable>
+        </View>
+
+        {/* View Tabs */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -158,7 +255,8 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
               >
                 <Text
                   style={{
-                    fontSize: 12,
+                    fontSize: scaled(12),
+                    fontFamily,
                     fontWeight: '600',
                     color: active ? palette.bgCanvas : palette.textSecondary,
                   }}
@@ -168,36 +266,139 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
               </SpringPressable>
             );
           })}
+        </ScrollView>
 
-          {(['urgent', 'high', 'medium', 'low'] as Priority[]).map((p) => {
-            const active = priorityFilter === p;
-            return (
+        {/* Active Filter Summary Chips */}
+        {activeFilterCount > 0 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.activeChipRow}
+          >
+            {priorityFilter && (
               <SpringPressable
-                key={p}
                 haptic="selection"
-                scaleTo={0.94}
-                onPress={() => setPriorityFilter(active ? null : p)}
+                onPress={() => setPriorityFilter(null)}
                 style={[
-                  styles.pill,
+                  styles.activeFilterChip,
                   {
-                    backgroundColor: active ? palette.accentCoralSoft : palette.bgSurface,
-                    borderColor: active ? palette.accentCoral : palette.borderSubtle,
+                    backgroundColor: palette.accentCoralSoft,
+                    borderColor: palette.accentCoral,
                   },
                 ]}
               >
                 <Text
                   style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    color: active ? palette.accentCoral : palette.textMuted,
+                    fontSize: scaled(11.5),
+                    fontFamily,
+                    fontWeight: '700',
+                    color: palette.accentCoral,
                   }}
                 >
-                  {PRIORITY_META[p].label}
+                  Priority: {PRIORITY_META[priorityFilter].label} ×
                 </Text>
               </SpringPressable>
-            );
-          })}
-        </ScrollView>
+            )}
+
+            {categoryFilter && categoriesMap.get(categoryFilter) && (
+              <SpringPressable
+                haptic="selection"
+                onPress={() => setCategoryFilter(null)}
+                style={[
+                  styles.activeFilterChip,
+                  {
+                    backgroundColor: palette.accentSageSoft,
+                    borderColor: palette.accentSage,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: scaled(11.5),
+                    fontFamily,
+                    fontWeight: '700',
+                    color: palette.accentSage,
+                  }}
+                >
+                  {categoriesMap.get(categoryFilter)?.name} ×
+                </Text>
+              </SpringPressable>
+            )}
+
+            {tagFilter && tagsMap.get(tagFilter) && (
+              <SpringPressable
+                haptic="selection"
+                onPress={() => setTagFilter(null)}
+                style={[
+                  styles.activeFilterChip,
+                  {
+                    backgroundColor: palette.bgSubtle,
+                    borderColor: palette.borderStrong,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: scaled(11.5),
+                    fontFamily,
+                    fontWeight: '700',
+                    color: palette.textPrimary,
+                  }}
+                >
+                  #{tagsMap.get(tagFilter)?.name} ×
+                </Text>
+              </SpringPressable>
+            )}
+
+            {sortBy !== 'deadline' && (
+              <SpringPressable
+                haptic="selection"
+                onPress={() => setSortBy('deadline')}
+                style={[
+                  styles.activeFilterChip,
+                  {
+                    backgroundColor: palette.bgSubtle,
+                    borderColor: palette.borderStrong,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: scaled(11.5),
+                    fontFamily,
+                    fontWeight: '700',
+                    color: palette.textPrimary,
+                  }}
+                >
+                  Sort: {SORT_OPTIONS.find((s) => s.id === sortBy)?.label} ×
+                </Text>
+              </SpringPressable>
+            )}
+
+            <SpringPressable
+              haptic="light"
+              onPress={resetFilters}
+              style={[
+                styles.activeFilterChip,
+                {
+                  backgroundColor: palette.dangerSoft,
+                  borderColor: palette.danger,
+                },
+              ]}
+            >
+              <Text
+                style={{
+                  fontSize: scaled(11.5),
+                  fontFamily,
+                  fontWeight: '700',
+                  color: palette.danger,
+                }}
+              >
+                Reset all
+              </Text>
+            </SpringPressable>
+          </ScrollView>
+        )}
       </View>
 
       <Animated.View
@@ -221,19 +422,39 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
                 },
               ]}
             >
-              <Text style={[styles.emptyHeading, { color: palette.textPrimary }]}>
-                Make room for what matters.
+              <Text
+                style={[
+                  styles.emptyHeading,
+                  { color: palette.textPrimary, fontSize: scaled(19), fontFamily },
+                ]}
+              >
+                {activeFilterCount > 0
+                  ? 'No activities match these filters.'
+                  : 'Make room for what matters.'}
               </Text>
-              <Text style={[styles.emptySub, { color: palette.textMuted }]}>
-                Plan an activity offline or synced—Noteify keeps it visible and schedules
-                native device alarms ahead of time.
+              <Text
+                style={[
+                  styles.emptySub,
+                  { color: palette.textMuted, fontSize: scaled(13.5), fontFamily },
+                ]}
+              >
+                {activeFilterCount > 0
+                  ? 'Try clearing one or more filters to see your scheduled deadlines.'
+                  : 'Plan an activity offline or synced—Noteify keeps it visible and schedules native device alarms ahead of time.'}
               </Text>
               <SpringPressable
                 haptic="light"
-                onPress={onAdd}
+                onPress={activeFilterCount > 0 ? resetFilters : onAdd}
                 style={[styles.primaryBtn, { backgroundColor: palette.accentCoral }]}
               >
-                <Text style={styles.primaryBtnText}>+ Add activity</Text>
+                <Text
+                  style={[
+                    styles.primaryBtnText,
+                    { fontSize: scaled(14), fontFamily },
+                  ]}
+                >
+                  {activeFilterCount > 0 ? 'Reset filters' : '+ Add activity'}
+                </Text>
               </SpringPressable>
             </View>
           }
@@ -265,14 +486,25 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
                         styles.cardTitle,
                         {
                           color: palette.textPrimary,
+                          fontSize: scaled(16.5),
+                          fontFamily,
                           textDecorationLine: item.completed ? 'line-through' : 'none',
                         },
                       ]}
                     >
                       {item.title}
                     </Text>
-                    <Text style={[styles.cardDate, { color: palette.accentCoral }]}>
-                      {formatDeadlineDisplay(item.deadline)}
+                    <Text
+                      style={[
+                        styles.cardDate,
+                        {
+                          color: palette.accentCoral,
+                          fontSize: scaled(12.5),
+                          fontFamily,
+                        },
+                      ]}
+                    >
+                      {formatDeadlineDisplay(item.deadline, timeFormat)}
                       {!item.completed ? ` · ${rel.text}` : ''}
                     </Text>
                   </View>
@@ -291,7 +523,8 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
                   <View style={[styles.badge, { backgroundColor: palette.bgSubtle }]}>
                     <Text
                       style={{
-                        fontSize: 11,
+                        fontSize: scaled(11),
+                        fontFamily,
                         fontWeight: '600',
                         color: palette.textSecondary,
                       }}
@@ -313,7 +546,8 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
                       />
                       <Text
                         style={{
-                          fontSize: 11,
+                          fontSize: scaled(11),
+                          fontFamily,
                           fontWeight: '600',
                           color: palette.textSecondary,
                         }}
@@ -329,7 +563,8 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
                     >
                       <Text
                         style={{
-                          fontSize: 11,
+                          fontSize: scaled(11),
+                          fontFamily,
                           fontWeight: '600',
                           color: palette.accentSage,
                         }}
@@ -347,7 +582,13 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
                         key={tid}
                         style={[styles.badge, { backgroundColor: palette.bgSubtle }]}
                       >
-                        <Text style={{ fontSize: 11, color: palette.textMuted }}>
+                        <Text
+                          style={{
+                            fontSize: scaled(11),
+                            fontFamily,
+                            color: palette.textMuted,
+                          }}
+                        >
                           #{tag.name}
                         </Text>
                       </View>
@@ -356,7 +597,16 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
                 </View>
 
                 {notePreview ? (
-                  <Text style={[styles.notePreview, { color: palette.textSecondary }]}>
+                  <Text
+                    style={[
+                      styles.notePreview,
+                      {
+                        color: palette.textSecondary,
+                        fontSize: scaled(13.5),
+                        fontFamily,
+                      },
+                    ]}
+                  >
                     {notePreview}
                   </Text>
                 ) : null}
@@ -377,7 +627,8 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
                         </Text>
                         <Text
                           style={{
-                            fontSize: 13,
+                            fontSize: scaled(13),
+                            fontFamily,
                             color: st.completed
                               ? palette.textMuted
                               : palette.textSecondary,
@@ -392,7 +643,16 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
                 )}
 
                 {enabledReminders.length > 0 && (
-                  <Text style={[styles.reminderText, { color: palette.accentSage }]}>
+                  <Text
+                    style={[
+                      styles.reminderText,
+                      {
+                        color: palette.accentSage,
+                        fontSize: scaled(12),
+                        fontFamily,
+                      },
+                    ]}
+                  >
                     Reminders: {enabledReminders.map((r) => r.label).join(' · ')}
                   </Text>
                 )}
@@ -420,7 +680,8 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
                   >
                     <Text
                       style={{
-                        fontSize: 13,
+                        fontSize: scaled(13),
+                        fontFamily,
                         fontWeight: '700',
                         color: item.completed
                           ? palette.textSecondary
@@ -436,28 +697,401 @@ export function UpcomingScreen({ onEdit, onAdd }: UpcomingScreenProps) {
           }}
         />
       </Animated.View>
+
+      {/* Filter Selection Modal */}
+      <Modal
+        visible={filterOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={{ flex: 1 }} onPress={() => setFilterOpen(false)} />
+          <View
+            style={[
+              styles.filterSheet,
+              {
+                backgroundColor: palette.bgCanvas,
+                borderTopColor: palette.borderStrong,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.filterSheetHeader,
+                { borderBottomColor: palette.borderSubtle },
+              ]}
+            >
+              <Text
+                style={{
+                  fontSize: scaled(17),
+                  fontFamily,
+                  fontWeight: '700',
+                  color: palette.textPrimary,
+                }}
+              >
+                Filter & Sort
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
+                {activeFilterCount > 0 && (
+                  <Pressable onPress={resetFilters}>
+                    <Text
+                      style={{
+                        fontSize: scaled(13),
+                        fontFamily,
+                        fontWeight: '700',
+                        color: palette.danger,
+                      }}
+                    >
+                      Reset
+                    </Text>
+                  </Pressable>
+                )}
+                <Pressable onPress={() => setFilterOpen(false)}>
+                  <Text
+                    style={{
+                      fontSize: scaled(14),
+                      fontFamily,
+                      fontWeight: '700',
+                      color: palette.accentCoral,
+                    }}
+                  >
+                    Done
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.filterSheetBody}>
+              {/* Priority */}
+              <Text
+                style={[
+                  styles.filterGroupLabel,
+                  { color: palette.textPrimary, fontSize: scaled(13), fontFamily },
+                ]}
+              >
+                Priority
+              </Text>
+              <View style={styles.filterChipWrap}>
+                <SpringPressable
+                  haptic="selection"
+                  onPress={() => setPriorityFilter(null)}
+                  style={[
+                    styles.filterChoiceChip,
+                    {
+                      backgroundColor:
+                        priorityFilter === null ? palette.textPrimary : palette.bgSurface,
+                      borderColor:
+                        priorityFilter === null ? palette.textPrimary : palette.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      fontSize: scaled(12.5),
+                      fontFamily,
+                      fontWeight: '600',
+                      color:
+                        priorityFilter === null ? palette.bgCanvas : palette.textSecondary,
+                    }}
+                  >
+                    All
+                  </Text>
+                </SpringPressable>
+                {(['urgent', 'high', 'medium', 'low'] as Priority[]).map((p) => {
+                  const active = priorityFilter === p;
+                  return (
+                    <SpringPressable
+                      key={p}
+                      haptic="selection"
+                      onPress={() => setPriorityFilter(active ? null : p)}
+                      style={[
+                        styles.filterChoiceChip,
+                        {
+                          backgroundColor: active
+                            ? palette.accentCoral
+                            : palette.bgSurface,
+                          borderColor: active
+                            ? palette.accentCoral
+                            : palette.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: scaled(12.5),
+                          fontFamily,
+                          fontWeight: '600',
+                          color: active ? '#FFFFFF' : palette.textSecondary,
+                        }}
+                      >
+                        {PRIORITY_META[p].label}
+                      </Text>
+                    </SpringPressable>
+                  );
+                })}
+              </View>
+
+              {/* Category */}
+              <Text
+                style={[
+                  styles.filterGroupLabel,
+                  { color: palette.textPrimary, fontSize: scaled(13), fontFamily },
+                ]}
+              >
+                Category
+              </Text>
+              <View style={styles.filterChipWrap}>
+                <SpringPressable
+                  haptic="selection"
+                  onPress={() => setCategoryFilter(null)}
+                  style={[
+                    styles.filterChoiceChip,
+                    {
+                      backgroundColor:
+                        categoryFilter === null ? palette.textPrimary : palette.bgSurface,
+                      borderColor:
+                        categoryFilter === null ? palette.textPrimary : palette.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      fontSize: scaled(12.5),
+                      fontFamily,
+                      fontWeight: '600',
+                      color:
+                        categoryFilter === null ? palette.bgCanvas : palette.textSecondary,
+                    }}
+                  >
+                    All categories
+                  </Text>
+                </SpringPressable>
+                {categories.map((cat) => {
+                  const active = categoryFilter === cat.id;
+                  return (
+                    <SpringPressable
+                      key={cat.id}
+                      haptic="selection"
+                      onPress={() => setCategoryFilter(active ? null : cat.id)}
+                      style={[
+                        styles.filterChoiceChip,
+                        {
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                          backgroundColor: active
+                            ? palette.accentSage
+                            : palette.bgSurface,
+                          borderColor: active ? palette.accentSage : palette.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 4,
+                          backgroundColor: active ? '#FFFFFF' : cat.color,
+                        }}
+                      />
+                      <Text
+                        style={{
+                          fontSize: scaled(12.5),
+                          fontFamily,
+                          fontWeight: '600',
+                          color: active ? '#FFFFFF' : palette.textSecondary,
+                        }}
+                      >
+                        {cat.name}
+                      </Text>
+                    </SpringPressable>
+                  );
+                })}
+              </View>
+
+              {/* Tag */}
+              <Text
+                style={[
+                  styles.filterGroupLabel,
+                  { color: palette.textPrimary, fontSize: scaled(13), fontFamily },
+                ]}
+              >
+                Tag
+              </Text>
+              <View style={styles.filterChipWrap}>
+                <SpringPressable
+                  haptic="selection"
+                  onPress={() => setTagFilter(null)}
+                  style={[
+                    styles.filterChoiceChip,
+                    {
+                      backgroundColor:
+                        tagFilter === null ? palette.textPrimary : palette.bgSurface,
+                      borderColor:
+                        tagFilter === null ? palette.textPrimary : palette.borderSubtle,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      fontSize: scaled(12.5),
+                      fontFamily,
+                      fontWeight: '600',
+                      color: tagFilter === null ? palette.bgCanvas : palette.textSecondary,
+                    }}
+                  >
+                    All tags
+                  </Text>
+                </SpringPressable>
+                {tags.map((tag) => {
+                  const active = tagFilter === tag.id;
+                  return (
+                    <SpringPressable
+                      key={tag.id}
+                      haptic="selection"
+                      onPress={() => setTagFilter(active ? null : tag.id)}
+                      style={[
+                        styles.filterChoiceChip,
+                        {
+                          backgroundColor: active
+                            ? palette.accentCoralSoft
+                            : palette.bgSurface,
+                          borderColor: active
+                            ? palette.accentCoral
+                            : palette.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: scaled(12.5),
+                          fontFamily,
+                          fontWeight: '600',
+                          color: active ? palette.accentCoral : palette.textSecondary,
+                        }}
+                      >
+                        #{tag.name}
+                      </Text>
+                    </SpringPressable>
+                  );
+                })}
+              </View>
+
+              {/* Sort By */}
+              <Text
+                style={[
+                  styles.filterGroupLabel,
+                  { color: palette.textPrimary, fontSize: scaled(13), fontFamily },
+                ]}
+              >
+                Sort By
+              </Text>
+              <View style={styles.filterChipWrap}>
+                {SORT_OPTIONS.map((opt) => {
+                  const active = sortBy === opt.id;
+                  return (
+                    <SpringPressable
+                      key={opt.id}
+                      haptic="selection"
+                      onPress={() => setSortBy(opt.id)}
+                      style={[
+                        styles.filterChoiceChip,
+                        {
+                          backgroundColor: active
+                            ? palette.textPrimary
+                            : palette.bgSurface,
+                          borderColor: active
+                            ? palette.textPrimary
+                            : palette.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: scaled(12.5),
+                          fontFamily,
+                          fontWeight: '600',
+                          color: active ? palette.bgCanvas : palette.textSecondary,
+                        }}
+                      >
+                        {opt.label}
+                      </Text>
+                    </SpringPressable>
+                  );
+                })}
+              </View>
+
+              <SpringPressable
+                haptic="light"
+                onPress={() => setFilterOpen(false)}
+                style={[
+                  styles.applyBtn,
+                  { backgroundColor: palette.accentCoral },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: '#FFFFFF',
+                    fontSize: scaled(14.5),
+                    fontFamily,
+                    fontWeight: '700',
+                  }}
+                >
+                  Show {items.length} {items.length === 1 ? 'activity' : 'activities'}
+                </Text>
+              </SpringPressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  headerBlock: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 8 },
-  eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 1.2 },
-  title: { fontSize: 28, fontWeight: '700', marginTop: 2, marginBottom: 12 },
+  headerBlock: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 6 },
+  eyebrow: { fontWeight: '700', letterSpacing: 1.2 },
+  title: { fontWeight: '700', marginTop: 2, marginBottom: 12 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   searchInput: {
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 13,
     paddingVertical: 10,
-    fontSize: 14,
   },
-  pillRow: { gap: 7, paddingVertical: 11 },
+  filterBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+  },
+  filterBadge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  pillRow: { gap: 7, paddingTop: 11, paddingBottom: 6 },
   pill: {
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 13,
     paddingVertical: 6.5,
+  },
+  activeChipRow: { gap: 6, paddingTop: 4, paddingBottom: 6 },
+  activeFilterChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4.5,
   },
   listContent: { paddingHorizontal: 18, paddingBottom: 100, gap: 12 },
   emptyCard: {
@@ -467,9 +1101,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
   },
-  emptyHeading: { fontSize: 19, fontWeight: '700', textAlign: 'center' },
+  emptyHeading: { fontWeight: '700', textAlign: 'center' },
   emptySub: {
-    fontSize: 13.5,
     textAlign: 'center',
     marginTop: 8,
     marginBottom: 18,
@@ -480,7 +1113,7 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     borderRadius: 11,
   },
-  primaryBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  primaryBtnText: { color: '#FFFFFF', fontWeight: '700' },
   card: {
     borderWidth: 1,
     borderRadius: 18,
@@ -492,8 +1125,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  cardTitle: { fontSize: 16.5, fontWeight: '700' },
-  cardDate: { fontSize: 12.5, fontWeight: '600', marginTop: 4 },
+  cardTitle: { fontWeight: '700' },
+  cardDate: { fontWeight: '600', marginTop: 4 },
   badgeWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 11 },
   badge: {
     flexDirection: 'row',
@@ -502,10 +1135,10 @@ const styles = StyleSheet.create({
     paddingVertical: 3.5,
     borderRadius: 999,
   },
-  notePreview: { fontSize: 13.5, lineHeight: 19, marginTop: 10 },
+  notePreview: { lineHeight: 19, marginTop: 10 },
   subtaskSection: { marginTop: 10, gap: 6 },
   subtaskRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  reminderText: { fontSize: 12, fontWeight: '600', marginTop: 10 },
+  reminderText: { fontWeight: '600', marginTop: 10 },
   cardActions: {
     marginTop: 13,
     paddingTop: 11,
@@ -518,5 +1151,51 @@ const styles = StyleSheet.create({
     paddingVertical: 7.5,
     borderRadius: 999,
     borderWidth: 1,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    justifyContent: 'flex-end',
+  },
+  filterSheet: {
+    maxHeight: '80%',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderTopWidth: 1,
+    overflow: 'hidden',
+  },
+  filterSheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 15,
+    borderBottomWidth: 1,
+  },
+  filterSheetBody: {
+    padding: 18,
+    paddingBottom: 34,
+    gap: 10,
+  },
+  filterGroupLabel: {
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  filterChipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  filterChoiceChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 13,
+    paddingVertical: 7.5,
+  },
+  applyBtn: {
+    marginTop: 14,
+    paddingVertical: 13,
+    borderRadius: 12,
+    alignItems: 'center',
   },
 });

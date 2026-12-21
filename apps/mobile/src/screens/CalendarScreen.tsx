@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   type Activity,
+  formatTimeDisplay,
   groupActivitiesByDate,
   toLocalDateKey,
 } from '@noteify/shared';
@@ -16,8 +17,15 @@ interface CalendarScreenProps {
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
-  const { state, palette, toggleComplete, toggleArchived, removeActivity } =
-    useMobileNoteify();
+  const {
+    state,
+    palette,
+    fontFamily,
+    scaled,
+    toggleComplete,
+    toggleArchived,
+    removeActivity,
+  } = useMobileNoteify();
   const todayKey = toLocalDateKey(new Date().toISOString());
 
   const [cursorMonth, setCursorMonth] = useState(() => {
@@ -56,14 +64,29 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
   }).format(cursorMonth);
 
   const selectedItems = grouped[selectedDateKey] ?? [];
+  const timeFormat = state.preferences.timeFormat ?? '12h';
 
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: palette.bgCanvas }}
       contentContainerStyle={styles.container}
     >
-      <Text style={[styles.eyebrow, { color: palette.accentCoral }]}>HORIZON</Text>
-      <Text style={[styles.heading, { color: palette.textPrimary }]}>Calendar</Text>
+      <Text
+        style={[
+          styles.eyebrow,
+          { color: palette.accentCoral, fontSize: scaled(11), fontFamily },
+        ]}
+      >
+        HORIZON
+      </Text>
+      <Text
+        style={[
+          styles.heading,
+          { color: palette.textPrimary, fontSize: scaled(28), fontFamily },
+        ]}
+      >
+        Calendar
+      </Text>
 
       <View
         style={[
@@ -80,9 +103,16 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
             }
             style={styles.navBtn}
           >
-            <Text style={{ fontSize: 19, color: palette.textPrimary }}>‹</Text>
+            <Text style={{ fontSize: scaled(19), fontFamily, color: palette.textPrimary }}>
+              ‹
+            </Text>
           </SpringPressable>
-          <Text style={[styles.monthLabel, { color: palette.textPrimary }]}>
+          <Text
+            style={[
+              styles.monthLabel,
+              { color: palette.textPrimary, fontSize: scaled(16), fontFamily },
+            ]}
+          >
             {monthTitle}
           </Text>
           <SpringPressable
@@ -93,13 +123,21 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
             }
             style={styles.navBtn}
           >
-            <Text style={{ fontSize: 19, color: palette.textPrimary }}>›</Text>
+            <Text style={{ fontSize: scaled(19), fontFamily, color: palette.textPrimary }}>
+              ›
+            </Text>
           </SpringPressable>
         </View>
 
         <View style={styles.weekRow}>
           {WEEKDAYS.map((w, i) => (
-            <Text key={i} style={[styles.weekdayText, { color: palette.textMuted }]}>
+            <Text
+              key={i}
+              style={[
+                styles.weekdayText,
+                { color: palette.textMuted, fontSize: scaled(11), fontFamily },
+              ]}
+            >
               {w}
             </Text>
           ))}
@@ -130,7 +168,8 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
                 >
                   <Text
                     style={{
-                      fontSize: 12.5,
+                      fontSize: scaled(12.5),
+                      fontFamily,
                       fontWeight: selected ? '700' : '500',
                       color: palette.textPrimary,
                     }}
@@ -168,10 +207,24 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
       >
         <View style={styles.agendaHeader}>
           <View>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: palette.textMuted }}>
+            <Text
+              style={{
+                fontSize: scaled(11),
+                fontFamily,
+                fontWeight: '700',
+                color: palette.textMuted,
+              }}
+            >
               SELECTED DATE
             </Text>
-            <Text style={{ fontSize: 17, fontWeight: '700', color: palette.textPrimary }}>
+            <Text
+              style={{
+                fontSize: scaled(17),
+                fontFamily,
+                fontWeight: '700',
+                color: palette.textPrimary,
+              }}
+            >
               {selectedDateKey}
             </Text>
           </View>
@@ -180,14 +233,28 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
             onPress={() => onAddForDate(selectedDateKey)}
             style={[styles.planBtn, { backgroundColor: palette.accentCoral }]}
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }}>
+            <Text
+              style={{
+                color: '#FFFFFF',
+                fontSize: scaled(12.5),
+                fontFamily,
+                fontWeight: '700',
+              }}
+            >
               + Plan here
             </Text>
           </SpringPressable>
         </View>
 
         {selectedItems.length === 0 ? (
-          <Text style={{ color: palette.textMuted, fontSize: 13.5, marginTop: 8 }}>
+          <Text
+            style={{
+              color: palette.textMuted,
+              fontSize: scaled(13.5),
+              fontFamily,
+              marginTop: 8,
+            }}
+          >
             No deadlines scheduled on this date.
           </Text>
         ) : (
@@ -199,7 +266,8 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
               <View style={{ flex: 1 }}>
                 <Text
                   style={{
-                    fontSize: 14.5,
+                    fontSize: scaled(14.5),
+                    fontFamily,
                     fontWeight: '600',
                     color: palette.textPrimary,
                     textDecorationLine: act.completed ? 'line-through' : 'none',
@@ -207,11 +275,15 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
                 >
                   {act.title}
                 </Text>
-                <Text style={{ fontSize: 12, color: palette.textMuted, marginTop: 2 }}>
-                  {new Date(act.deadline).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
+                <Text
+                  style={{
+                    fontSize: scaled(12),
+                    fontFamily,
+                    color: palette.textMuted,
+                    marginTop: 2,
+                  }}
+                >
+                  {formatTimeDisplay(act.deadline, timeFormat)}
                 </Text>
               </View>
 
@@ -234,7 +306,8 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
               >
                 <Text
                   style={{
-                    fontSize: 12,
+                    fontSize: scaled(12),
+                    fontFamily,
                     fontWeight: '700',
                     color: act.completed ? palette.textSecondary : palette.accentSage,
                   }}
@@ -260,8 +333,8 @@ export function CalendarScreen({ onEdit, onAddForDate }: CalendarScreenProps) {
 
 const styles = StyleSheet.create({
   container: { padding: 18, paddingBottom: 100 },
-  eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 1.2 },
-  heading: { fontSize: 28, fontWeight: '700', marginTop: 2, marginBottom: 14 },
+  eyebrow: { fontWeight: '700', letterSpacing: 1.2 },
+  heading: { fontWeight: '700', marginTop: 2, marginBottom: 14 },
   calendarCard: { borderWidth: 1, borderRadius: 18, padding: 14 },
   monthHeader: {
     flexDirection: 'row',
@@ -269,10 +342,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 10,
   },
-  monthLabel: { fontSize: 16, fontWeight: '700' },
+  monthLabel: { fontWeight: '700' },
   navBtn: { paddingHorizontal: 12, paddingVertical: 4 },
   weekRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 6 },
-  weekdayText: { width: '14%', textAlign: 'center', fontSize: 11, fontWeight: '700' },
+  weekdayText: { width: '14%', textAlign: 'center', fontWeight: '700' },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   dayCell: {
     minHeight: 45,

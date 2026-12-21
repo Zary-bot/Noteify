@@ -34,12 +34,14 @@ import {
   RotateCcw,
   Search,
   Settings,
+  SlidersHorizontal,
   Sun,
   Trash2,
   X,
 } from 'lucide-react';
 import { useNoteify } from '@/context/NoteifyProvider';
 import { ActivityEditorModal } from './ActivityEditorModal';
+import { BrandMark } from './BrandMark';
 import { CalendarTimelineView } from './CalendarTimelineView';
 import { MarkdownView } from './MarkdownView';
 import { SettingsModal } from './SettingsModal';
@@ -85,6 +87,7 @@ export function WorkspaceApp() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [openMenuCardId, setOpenMenuCardId] = useState<string | null>(null);
+  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingActivity, setEditingActivity] = useState<Activity | null>(null);
@@ -123,6 +126,25 @@ export function WorkspaceApp() {
     };
   }, [openMenuCardId]);
 
+  // Dismiss filter popover on outside click or Escape
+  useEffect(() => {
+    if (!filterPopoverOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-filter-popover-root]')) return;
+      setFilterPopoverOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFilterPopoverOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [filterPopoverOpen]);
+
   const switchSection = (next: ActiveSection) => {
     const nextIdx = SECTION_ORDER.indexOf(next);
     const dir = nextIdx >= prevSectionIndexRef.current ? 'right' : 'left';
@@ -130,6 +152,7 @@ export function WorkspaceApp() {
     setTransitionDir(dir);
     setSection(next);
     setOpenMenuCardId(null);
+    setFilterPopoverOpen(false);
   };
 
   const activeCategories = useMemo(
@@ -170,6 +193,8 @@ export function WorkspaceApp() {
         .filter((a) => a.archived)
         .filter((a) => {
           if (priorityFilter && a.priority !== priorityFilter) return false;
+          if (selectedCategoryId && a.categoryId !== selectedCategoryId) return false;
+          if (selectedTagId && !a.tagIds.includes(selectedTagId)) return false;
           if (!q) return true;
           return (
             a.title.toLowerCase().includes(q) ||
@@ -203,6 +228,19 @@ export function WorkspaceApp() {
     sortBy,
     nowMs,
   ]);
+
+  const activeFilterCount =
+    (priorityFilter ? 1 : 0) +
+    (selectedCategoryId ? 1 : 0) +
+    (selectedTagId ? 1 : 0) +
+    (section !== 'archive' && sortBy !== 'deadline' ? 1 : 0);
+
+  const clearAllFilters = () => {
+    setPriorityFilter(null);
+    setSelectedCategoryId(null);
+    setSelectedTagId(null);
+    setSortBy('deadline');
+  };
 
   const categoryMap = useMemo(
     () => new Map(activeCategories.map((c) => [c.id, c])),
@@ -288,7 +326,7 @@ export function WorkspaceApp() {
       <aside className={`workspace-sidebar ${sidebarOpen ? 'is-open' : ''}`}>
         <div className="sidebar-top">
           <Link href="/" className="brand-link" id="workspace-brand-link">
-            <span className="brand-mark">N</span>
+            <BrandMark size={32} borderRadius={9} />
             <span>Noteify</span>
           </Link>
           <div style={{ display: 'flex', gap: '0.35rem' }}>
@@ -599,9 +637,7 @@ export function WorkspaceApp() {
             <Menu size={18} />
           </button>
           <span className="brand-link">
-            <span className="brand-mark" style={{ width: 26, height: 26, fontSize: '0.9rem' }}>
-              N
-            </span>
+            <BrandMark size={26} borderRadius={8} />
             <span>Noteify</span>
           </span>
           <button
@@ -651,51 +687,249 @@ export function WorkspaceApp() {
           </div>
         </header>
 
-        {/* Search, Priority & Sort Controls */}
+        {/* Search & Dedicated Filter Popover Toolbar */}
         {section !== 'calendar' && (
-          <div className="toolbar-controls">
-            <div className="search-box">
-              <Search size={16} />
-              <input
-                id="workspace-search-input"
-                className="input"
-                placeholder="Search titles, Markdown notes, or subtasks..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
+          <div>
+            <div className="toolbar-controls">
+              <div className="search-box">
+                <Search size={16} />
+                <input
+                  id="workspace-search-input"
+                  className="input"
+                  placeholder="Search titles, Markdown notes, or subtasks..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
 
-            <div className="pill-row" role="group" aria-label="Filter by priority">
-              {(['all', 'urgent', 'high', 'medium', 'low'] as const).map((p) => {
-                const isActive =
-                  (p === 'all' && priorityFilter === null) || priorityFilter === p;
-                return (
-                  <button
-                    key={p}
-                    type="button"
-                    id={`priority-filter-${p}`}
-                    className={`filter-pill ${isActive ? 'is-active' : ''}`}
-                    onClick={() => setPriorityFilter(p === 'all' ? null : p)}
+              <div className="filter-trigger-wrap" data-filter-popover-root>
+                <button
+                  type="button"
+                  id="workspace-filter-btn"
+                  className={`btn ${activeFilterCount > 0 ? 'btn-primary' : 'btn-secondary'}`}
+                  aria-expanded={filterPopoverOpen}
+                  aria-controls="workspace-filter-popover"
+                  onClick={() => setFilterPopoverOpen((v) => !v)}
+                >
+                  <SlidersHorizontal size={15} />
+                  <span>Filter</span>
+                  {activeFilterCount > 0 && (
+                    <span
+                      className="filter-count-badge"
+                      style={
+                        activeFilterCount > 0
+                          ? { background: '#ffffff', color: 'var(--accent-coral)' }
+                          : undefined
+                      }
+                    >
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </button>
+
+                {filterPopoverOpen && (
+                  <div
+                    id="workspace-filter-popover"
+                    className="filter-popover"
+                    role="region"
+                    aria-label="Filter activities"
                   >
-                    {p === 'all' ? 'All priorities' : PRIORITY_META[p].label}
-                  </button>
-                );
-              })}
+                    <div className="filter-popover-header">
+                      <strong style={{ fontSize: '0.9rem' }}>Filter & Sort</strong>
+                      {activeFilterCount > 0 && (
+                        <button
+                          type="button"
+                          id="popover-clear-filters-btn"
+                          className="btn btn-ghost btn-sm"
+                          onClick={clearAllFilters}
+                        >
+                          Clear filters
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Priority Selection */}
+                    <div className="filter-popover-section">
+                      <span className="filter-popover-label">Priority</span>
+                      <div className="pill-row" role="group" aria-label="Filter by priority">
+                        {(['all', 'urgent', 'high', 'medium', 'low'] as const).map((p) => {
+                          const isActive =
+                            (p === 'all' && priorityFilter === null) || priorityFilter === p;
+                          return (
+                            <button
+                              key={p}
+                              type="button"
+                              id={`priority-filter-${p}`}
+                              className={`filter-pill ${isActive ? 'is-active' : ''}`}
+                              style={{ fontSize: '0.75rem', padding: '0.28rem 0.65rem' }}
+                              onClick={() => setPriorityFilter(p === 'all' ? null : p)}
+                            >
+                              {p === 'all' ? 'All' : PRIORITY_META[p].label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Category Selection */}
+                    {activeCategories.length > 0 && (
+                      <div className="filter-popover-section">
+                        <span className="filter-popover-label">Category</span>
+                        <div className="pill-row">
+                          <button
+                            type="button"
+                            className={`filter-pill ${selectedCategoryId === null ? 'is-active' : ''}`}
+                            style={{ fontSize: '0.75rem', padding: '0.28rem 0.65rem' }}
+                            onClick={() => setSelectedCategoryId(null)}
+                          >
+                            All
+                          </button>
+                          {activeCategories.map((cat) => (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              className={`filter-pill ${selectedCategoryId === cat.id ? 'is-active' : ''}`}
+                              style={{
+                                fontSize: '0.75rem',
+                                padding: '0.28rem 0.65rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                              }}
+                              onClick={() =>
+                                setSelectedCategoryId(selectedCategoryId === cat.id ? null : cat.id)
+                              }
+                            >
+                              <span className="dot" style={{ background: cat.color }} />
+                              {cat.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Tag Selection */}
+                    {activeTags.length > 0 && (
+                      <div className="filter-popover-section">
+                        <span className="filter-popover-label">Tag</span>
+                        <div className="pill-row">
+                          <button
+                            type="button"
+                            className={`filter-pill ${selectedTagId === null ? 'is-active' : ''}`}
+                            style={{ fontSize: '0.75rem', padding: '0.28rem 0.65rem' }}
+                            onClick={() => setSelectedTagId(null)}
+                          >
+                            All
+                          </button>
+                          {activeTags.map((tag) => (
+                            <button
+                              key={tag.id}
+                              type="button"
+                              className={`filter-pill ${selectedTagId === tag.id ? 'is-active' : ''}`}
+                              style={{ fontSize: '0.75rem', padding: '0.28rem 0.65rem' }}
+                              onClick={() =>
+                                setSelectedTagId(selectedTagId === tag.id ? null : tag.id)
+                              }
+                            >
+                              #{tag.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Sort Selection */}
+                    {section !== 'archive' && (
+                      <div className="filter-popover-section">
+                        <span className="filter-popover-label">Sort by</span>
+                        <div className="pill-row">
+                          {(
+                            [
+                              { id: 'deadline', label: 'Deadline' },
+                              { id: 'priority', label: 'Priority' },
+                              { id: 'updated', label: 'Recently updated' },
+                            ] as Array<{ id: ActivitySortMode; label: string }>
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              id={`sort-option-${opt.id}`}
+                              className={`filter-pill ${sortBy === opt.id ? 'is-active' : ''}`}
+                              style={{ fontSize: '0.75rem', padding: '0.28rem 0.65rem' }}
+                              onClick={() => setSortBy(opt.id)}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
-            {section !== 'archive' && (
-              <select
-                id="workspace-sort-select"
-                className="select"
-                style={{ width: 'auto' }}
-                aria-label="Sort activities"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as ActivitySortMode)}
-              >
-                <option value="deadline">Sort: Deadline</option>
-                <option value="priority">Sort: Priority</option>
-                <option value="updated">Sort: Recently updated</option>
-              </select>
+            {/* Active Filter Chips */}
+            {activeFilterCount > 0 && (
+              <div className="active-filter-chips" aria-label="Active filters">
+                {priorityFilter && (
+                  <span className="active-filter-chip">
+                    Priority: {PRIORITY_META[priorityFilter].label}
+                    <button
+                      type="button"
+                      aria-label="Clear priority filter"
+                      onClick={() => setPriorityFilter(null)}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                )}
+                {selectedCategoryId && categoryMap.get(selectedCategoryId) && (
+                  <span className="active-filter-chip">
+                    Category: {categoryMap.get(selectedCategoryId)?.name}
+                    <button
+                      type="button"
+                      aria-label="Clear category filter"
+                      onClick={() => setSelectedCategoryId(null)}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                )}
+                {selectedTagId && tagMap.get(selectedTagId) && (
+                  <span className="active-filter-chip">
+                    #{tagMap.get(selectedTagId)?.name}
+                    <button
+                      type="button"
+                      aria-label="Clear tag filter"
+                      onClick={() => setSelectedTagId(null)}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                )}
+                {section !== 'archive' && sortBy !== 'deadline' && (
+                  <span className="active-filter-chip">
+                    Sort: {sortBy === 'priority' ? 'Priority' : 'Recently updated'}
+                    <button
+                      type="button"
+                      aria-label="Reset sort to deadline"
+                      onClick={() => setSortBy('deadline')}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  id="toolbar-clear-filters-btn"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: '0.2rem 0.55rem', fontSize: '0.76rem' }}
+                  onClick={clearAllFilters}
+                >
+                  Clear filters
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -712,6 +946,7 @@ export function WorkspaceApp() {
           {section === 'calendar' ? (
             <CalendarTimelineView
               activities={nonDeletedActivities.filter((a) => !a.archived)}
+              timeFormat={state.preferences.timeFormat}
               onSelectEdit={openEditModal}
               onToggleComplete={(id) => void toggleComplete(id)}
               onQuickAddDate={(dateKey) => openNewModal(dateKey)}
@@ -775,7 +1010,7 @@ export function WorkspaceApp() {
 
                         <div className="activity-meta-row">
                           <span className="deadline-stamp">
-                            {formatDeadlineDisplay(act.deadline)}
+                            {formatDeadlineDisplay(act.deadline, state.preferences.timeFormat)}
                           </span>
                           {!act.completed && !act.archived && (
                             <span

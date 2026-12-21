@@ -11,14 +11,18 @@ import React, {
 } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
+  FONT_FAMILY_OPTIONS,
+  FONT_SIZE_SCALES,
   type Activity,
   type ActivityDraftInput,
   type Category,
+  type FontFamilyId,
   type StoreState,
   type Tag,
   type ThemeMode,
   type UserPreferences,
   NoteifyStoreEngine,
+  resolveNoteifyPalette,
 } from '@noteify/shared';
 import { createIndexedDbAdapter } from '@/lib/idb-adapter';
 import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase';
@@ -26,6 +30,24 @@ import {
   registerServiceWorkerAndWebPush,
   scheduleBrowserReminders,
 } from '@/lib/notifications';
+
+function resolveWebFontStack(fontFamily: FontFamilyId): string {
+  switch (fontFamily) {
+    case 'sans':
+      return 'var(--font-sans), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif';
+    case 'serif':
+      return 'var(--font-serif), Georgia, Cambria, "Times New Roman", serif';
+    case 'mono':
+      return 'var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace';
+    default: {
+      const option = FONT_FAMILY_OPTIONS.find((item) => item.id === fontFamily);
+      return (
+        option?.webStack ??
+        'var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif'
+      );
+    }
+  }
+}
 
 interface NoteifyContextValue {
   state: StoreState;
@@ -103,7 +125,7 @@ export function NoteifyProvider({ children }: { children: React.ReactNode }) {
     void engine.hydrate();
   }, [engine]);
 
-  // Apply resolved theme attribute to <html>
+  // Apply resolved theme attribute, dynamic color palette, font family & font scale to <html>
   const resolvedTheme: 'light' | 'dark' =
     state.preferences.theme === 'system'
       ? systemPrefersDark
@@ -111,11 +133,66 @@ export function NoteifyProvider({ children }: { children: React.ReactNode }) {
         : 'light'
       : state.preferences.theme;
 
+  const {
+    colorTheme,
+    customAccentColor,
+    customBackgroundColor,
+    fontFamily,
+    fontSize,
+  } = state.preferences;
+
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.setAttribute('data-theme', resolvedTheme);
-    }
-  }, [resolvedTheme]);
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.setAttribute('data-theme', resolvedTheme);
+
+    const palette = resolveNoteifyPalette(
+      resolvedTheme,
+      colorTheme,
+      customAccentColor,
+      customBackgroundColor
+    );
+
+    const style = root.style;
+    style.setProperty('--bg-canvas', palette.bgCanvas);
+    style.setProperty('--bg-surface', palette.bgSurface);
+    style.setProperty('--bg-elevated', palette.bgElevated);
+    style.setProperty('--bg-subtle', palette.bgSubtle);
+    style.setProperty(
+      '--bg-hover',
+      `color-mix(in srgb, ${palette.bgSurface} 76%, ${palette.bgSubtle})`
+    );
+    style.setProperty('--border-subtle', palette.borderSubtle);
+    style.setProperty('--border-strong', palette.borderStrong);
+    style.setProperty('--text-primary', palette.textPrimary);
+    style.setProperty('--text-secondary', palette.textSecondary);
+    style.setProperty('--text-muted', palette.textMuted);
+    style.setProperty('--accent-coral', palette.accentCoral);
+    style.setProperty('--accent-coral-hover', palette.accentCoralHover);
+    style.setProperty('--accent-coral-soft', palette.accentCoralSoft);
+    style.setProperty('--accent-sage', palette.accentSage);
+    style.setProperty('--accent-sage-soft', palette.accentSageSoft);
+    style.setProperty('--accent-amber', palette.accentAmber);
+    style.setProperty('--accent-amber-soft', palette.accentAmberSoft);
+    style.setProperty('--danger', palette.danger);
+    style.setProperty('--danger-soft', palette.dangerSoft);
+    style.setProperty('--shadow-card', palette.shadowCard);
+    style.setProperty(
+      '--bg-canvas-warmth',
+      `radial-gradient(circle at 82% 6%, color-mix(in srgb, ${palette.accentCoral} 13%, transparent) 0%, transparent 40%), radial-gradient(circle at 12% 92%, color-mix(in srgb, ${palette.accentSage} 9%, transparent) 0%, transparent 38%)`
+    );
+
+    const scale = FONT_SIZE_SCALES[fontSize] ?? 1;
+    style.setProperty('--font-scale', String(scale));
+    style.setProperty('--font-ui', resolveWebFontStack(fontFamily));
+  }, [
+    resolvedTheme,
+    colorTheme,
+    customAccentColor,
+    customBackgroundColor,
+    fontFamily,
+    fontSize,
+  ]);
 
   // Supabase Auth & Realtime cross-device sync
   useEffect(() => {
