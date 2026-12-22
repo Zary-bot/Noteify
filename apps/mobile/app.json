@@ -3,7 +3,7 @@
     "name": "Noteify",
     "slug": "noteify",
     "scheme": "noteify",
-    "version": "2.3.0",
+    "version": "2.3.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "splash": {
@@ -32,7 +32,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "versionCode": 20300
+      "versionCode": 20301
     },
     "web": {
       "favicon": "./assets/favicon.png"
