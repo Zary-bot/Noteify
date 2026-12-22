@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import {
   PRIORITY_META,
-  REMINDER_OFFSET_PRESETS,
   composeOffsetMinutes,
   formatDeadlineDisplay,
   formatReminderOffsetLabel,
@@ -41,31 +40,109 @@ interface ReminderDraftItem {
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
-const QUICK_TIMES = [
-  { hour24: 9, minute: 0, label12: '9:00 AM', label24: '09:00' },
-  { hour24: 12, minute: 0, label12: '12:00 PM', label24: '12:00' },
-  { hour24: 17, minute: 0, label12: '5:00 PM', label24: '17:00' },
-  { hour24: 21, minute: 0, label12: '9:00 PM', label24: '21:00' },
-] as const;
-
-const QUICK_MINUTES = [0, 15, 30, 45] as const;
-
 function parseYmd(dateKey: string): { year: number; month: number; day: number } | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey.trim());
   if (!match) return null;
-  return {
-    year: Number(match[1]),
-    month: Number(match[2]) - 1,
-    day: Number(match[3]),
-  };
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const check = new Date(year, month, day);
+  if (
+    check.getFullYear() !== year ||
+    check.getMonth() !== month ||
+    check.getDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month, day };
 }
 
-function buildDateFromParts(dateKey: string, hour24: number, minute: number): Date | null {
-  const parts = parseYmd(dateKey);
-  if (!parts) return null;
-  const d = new Date(parts.year, parts.month, parts.day, hour24, minute, 0, 0);
+/**
+ * Parses both 24-hour ("14:05", "9:30") and 12-hour ("2:05 PM", "12:00am") inputs.
+ */
+function parseFlexibleTime(input: string): { hour24: number; minute: number } | null {
+  const trimmed = input.trim();
+  const match = /^(\d{1,2}):(\d{2})\s*(am|pm)?$/i.exec(trimmed);
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const meridiem = match[3]?.toLowerCase();
+  if (minute < 0 || minute > 59) return null;
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null;
+    if (meridiem === 'pm' && hour !== 12) hour += 12;
+    if (meridiem === 'am' && hour === 12) hour = 0;
+  } else if (hour < 0 || hour > 23) {
+    return null;
+  }
+  return { hour24: hour, minute };
+}
+
+function formatTimeForInput(hour24: number, minute: number, is24h: boolean): string {
+  const mm = String(minute).padStart(2, '0');
+  if (is24h) {
+    return `${String(hour24).padStart(2, '0')}:${mm}`;
+  }
+  const suffix = hour24 >= 12 ? 'PM' : 'AM';
+  const h12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${h12}:${mm} ${suffix}`;
+}
+
+function buildDateFromInputs(dateText: string, timeText: string): Date | null {
+  const parts = parseYmd(dateText);
+  const time = parseFlexibleTime(timeText);
+  if (!parts || !time) return null;
+  const d = new Date(parts.year, parts.month, parts.day, time.hour24, time.minute, 0, 0);
   if (Number.isNaN(d.getTime())) return null;
   return d;
+}
+
+/** Minimal crisp outline calendar icon matching the redesigned Date input button. */
+function CalendarGlyph({ color }: { color: string }) {
+  return (
+    <View style={{ width: 17, height: 17, alignItems: 'center', justifyContent: 'flex-end' }}>
+      <View
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 4,
+          width: 1.8,
+          height: 3.5,
+          borderRadius: 1,
+          backgroundColor: color,
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          top: 0,
+          right: 4,
+          width: 1.8,
+          height: 3.5,
+          borderRadius: 1,
+          backgroundColor: color,
+        }}
+      />
+      <View
+        style={{
+          width: 15,
+          height: 14,
+          borderRadius: 3,
+          borderWidth: 1.6,
+          borderColor: color,
+          overflow: 'hidden',
+        }}
+      >
+        <View
+          style={{
+            height: 1.5,
+            backgroundColor: color,
+            marginTop: 3.5,
+          }}
+        />
+      </View>
+    </View>
+  );
 }
 
 export function ActivityEditorSheet({
@@ -85,12 +162,12 @@ export function ActivityEditorSheet({
   const [title, setTitle] = useState('');
   const [richNotes, setRichNotes] = useState('');
   const [selectedDateKey, setSelectedDateKey] = useState('');
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
-  const [hour24, setHour24] = useState(17);
-  const [minute, setMinute] = useState(0);
+  const [timeInput, setTimeInput] = useState('17:00');
   const [priority, setPriority] = useState<Priority>('medium');
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [tagIds, setTagIds] = useState<string[]>([]);
@@ -121,6 +198,7 @@ export function ActivityEditorSheet({
     setTitleError(false);
     setDeadlineError(false);
     setValidationMessage(null);
+    setCalendarOpen(false);
 
     if (editingActivity) {
       const dt = new Date(editingActivity.deadline);
@@ -129,8 +207,7 @@ export function ActivityEditorSheet({
       setRichNotes(editingActivity.richNotes);
       setSelectedDateKey(ymd);
       setCalendarMonth(new Date(dt.getFullYear(), dt.getMonth(), 1));
-      setHour24(dt.getHours());
-      setMinute(dt.getMinutes());
+      setTimeInput(formatTimeForInput(dt.getHours(), dt.getMinutes(), is24h));
       setPriority(editingActivity.priority);
       setCategoryId(editingActivity.categoryId);
       setTagIds(editingActivity.tagIds);
@@ -161,8 +238,9 @@ export function ActivityEditorSheet({
           ? new Date(parsed.year, parsed.month, 1)
           : new Date(def.getFullYear(), def.getMonth(), 1)
       );
-      setHour24(def.getHours());
-      setMinute(Math.floor(def.getMinutes() / 5) * 5);
+      setTimeInput(
+        formatTimeForInput(def.getHours(), Math.floor(def.getMinutes() / 5) * 5, is24h)
+      );
       setPriority('medium');
       setCategoryId(categories[0]?.id ?? null);
       setTagIds([]);
@@ -181,7 +259,7 @@ export function ActivityEditorSheet({
     setCustomDays('0');
     setCustomHours('2');
     setCustomMins('0');
-  }, [visible, editingActivity, initialDateKey]);
+  }, [visible, editingActivity, initialDateKey, is24h]);
 
   const calendarCells = useMemo(() => {
     const y = calendarMonth.getFullYear();
@@ -208,8 +286,8 @@ export function ActivityEditorSheet({
   );
 
   const previewDate = useMemo(
-    () => buildDateFromParts(selectedDateKey, hour24, minute),
-    [selectedDateKey, hour24, minute]
+    () => buildDateFromInputs(selectedDateKey, timeInput),
+    [selectedDateKey, timeInput]
   );
 
   const customOffsetTotal = composeOffsetMinutes(
@@ -226,37 +304,13 @@ export function ActivityEditorSheet({
     setDeadlineError(false);
   };
 
-  // 12h display helpers
-  const isPm = hour24 >= 12;
-  const displayHour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-
-  const stepHour = (delta: number) => {
-    setHour24((prev) => (prev + delta + 24) % 24);
-    setDeadlineError(false);
-  };
-
-  const stepMinute = (delta: number) => {
-    setMinute((prev) => (prev + delta + 60) % 60);
-    setDeadlineError(false);
-  };
-
-  const setMeridiem = (pm: boolean) => {
-    setHour24((prev) => {
-      const h12 = prev % 12;
-      return pm ? h12 + 12 : h12;
-    });
-  };
-
-  const togglePresetReminder = (minutesBefore: number) => {
-    setRemindersList((prev) => {
-      const exists = prev.find((r) => r.minutesBefore === minutesBefore);
-      if (exists) {
-        return prev.filter((r) => r.minutesBefore !== minutesBefore);
-      }
-      return [...prev, { minutesBefore, enabled: true }].sort(
-        (a, b) => b.minutesBefore - a.minutesBefore
-      );
-    });
+  const handleDateTextChange = (text: string) => {
+    setSelectedDateKey(text);
+    const parsed = parseYmd(text);
+    if (parsed) {
+      setCalendarMonth(new Date(parsed.year, parsed.month, 1));
+      setDeadlineError(false);
+    }
   };
 
   const handleAddCustomReminder = () => {
@@ -447,7 +501,7 @@ export function ActivityEditorSheet({
               ]}
             />
 
-            {/* Visual Date & Time Picker */}
+            {/* Deadline Card — Compact Date (with expandable Calendar) + Typeable Time */}
             <View
               style={[
                 styles.pickerCard,
@@ -461,7 +515,7 @@ export function ActivityEditorSheet({
                 <Text
                   style={[
                     styles.sectionHeading,
-                    { color: palette.textPrimary, fontSize: scaled(14), fontFamily },
+                    { color: palette.textPrimary, fontSize: scaled(14.5), fontFamily },
                   ]}
                 >
                   Deadline
@@ -475,436 +529,273 @@ export function ActivityEditorSheet({
                   <Text
                     style={{
                       color: palette.accentCoral,
-                      fontSize: scaled(12.5),
+                      fontSize: scaled(12),
                       fontFamily,
                       fontWeight: '700',
                     }}
                   >
                     {previewDate
                       ? formatDeadlineDisplay(previewDate.toISOString(), timeFormat)
-                      : 'Select date & time'}
+                      : 'Invalid date / time'}
                   </Text>
                 </View>
               </View>
 
-              {/* Quick Date Shortcuts */}
-              <View style={styles.chipRow}>
-                {[
-                  { label: 'Today', offset: 0 },
-                  { label: 'Tomorrow', offset: 1 },
-                  { label: '+3 Days', offset: 3 },
-                  { label: 'Next Week', offset: 7 },
-                ].map((q) => {
-                  const target = new Date();
-                  target.setDate(target.getDate() + q.offset);
-                  const active = selectedDateKey === toLocalDateKey(target.toISOString());
-                  return (
-                    <SpringPressable
-                      key={q.label}
-                      haptic="selection"
-                      scaleTo={0.94}
-                      onPress={() => selectQuickDateOffset(q.offset)}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active
-                            ? palette.accentCoral
-                            : palette.bgElevated,
-                          borderColor: active
-                            ? palette.accentCoral
-                            : palette.borderSubtle,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          fontSize: scaled(11.5),
-                          fontFamily,
-                          fontWeight: '700',
-                          color: active ? '#FFFFFF' : palette.textSecondary,
-                        }}
-                      >
-                        {q.label}
-                      </Text>
-                    </SpringPressable>
-                  );
-                })}
-              </View>
-
-              {/* Interactive Month Calendar Grid */}
-              <View style={styles.monthHeader}>
-                <SpringPressable
-                  haptic="selection"
-                  scaleTo={0.88}
-                  onPress={() =>
-                    setCalendarMonth(
-                      (d) => new Date(d.getFullYear(), d.getMonth() - 1, 1)
-                    )
-                  }
-                  style={[styles.monthNavBtn, { backgroundColor: palette.bgElevated }]}
-                >
-                  <Text style={{ fontSize: scaled(17), color: palette.textPrimary }}>‹</Text>
-                </SpringPressable>
-                <Text
-                  style={{
-                    fontSize: scaled(14),
-                    fontFamily,
-                    fontWeight: '700',
-                    color: palette.textPrimary,
-                  }}
-                >
-                  {monthTitle}
-                </Text>
-                <SpringPressable
-                  haptic="selection"
-                  scaleTo={0.88}
-                  onPress={() =>
-                    setCalendarMonth(
-                      (d) => new Date(d.getFullYear(), d.getMonth() + 1, 1)
-                    )
-                  }
-                  style={[styles.monthNavBtn, { backgroundColor: palette.bgElevated }]}
-                >
-                  <Text style={{ fontSize: scaled(17), color: palette.textPrimary }}>›</Text>
-                </SpringPressable>
-              </View>
-
-              <View style={styles.weekRow}>
-                {WEEKDAYS.map((w, idx) => (
+              {/* Compact Side-by-Side DATE (YYYY-MM-DD) + TIME (HH:MM) Row */}
+              <View style={styles.deadlineInputsRow}>
+                <View style={{ flex: 1.15 }}>
                   <Text
-                    key={idx}
                     style={[
-                      styles.weekdayLabel,
-                      { color: palette.textMuted, fontSize: scaled(11), fontFamily },
+                      styles.uppercaseFieldLabel,
+                      { color: palette.textSecondary, fontSize: scaled(10.5), fontFamily },
                     ]}
                   >
-                    {w}
+                    DATE (YYYY-MM-DD)
                   </Text>
-                ))}
-              </View>
-
-              <View style={styles.calendarGrid}>
-                {calendarCells.map((cell) => {
-                  const selected = cell.key === selectedDateKey;
-                  const isToday = cell.key === todayKey;
-                  return (
-                    <View key={cell.key} style={{ width: '14.28%', padding: 1.5 }}>
-                      <Pressable
-                        onPress={() => {
-                          setSelectedDateKey(cell.key);
-                          if (!cell.inMonth) {
-                            setCalendarMonth(
-                              new Date(cell.date.getFullYear(), cell.date.getMonth(), 1)
-                            );
-                          }
-                          setDeadlineError(false);
-                        }}
-                        style={[
-                          styles.calendarDayCell,
-                          {
-                            backgroundColor: selected
-                              ? palette.accentCoral
-                              : isToday
-                              ? palette.accentCoralSoft
-                              : palette.bgElevated,
-                            borderColor:
-                              isToday && !selected ? palette.accentCoral : 'transparent',
-                            opacity: cell.inMonth ? 1 : 0.35,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={{
-                            fontSize: scaled(12),
-                            fontFamily,
-                            fontWeight: selected || isToday ? '700' : '500',
-                            color: selected ? '#FFFFFF' : palette.textPrimary,
-                          }}
-                        >
-                          {cell.date.getDate()}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  );
-                })}
-              </View>
-
-              {/* Interactive Time Picker (12h / 24h aware) */}
-              <View
-                style={[styles.timeDivider, { backgroundColor: palette.borderSubtle }]}
-              />
-
-              <Text
-                style={[
-                  styles.subLabel,
-                  { color: palette.textSecondary, fontSize: scaled(12), fontFamily },
-                ]}
-              >
-                Time ({is24h ? '24-Hour' : '12-Hour'})
-              </Text>
-
-              <View style={styles.timeStepperRow}>
-                {/* Hour Stepper */}
-                <View
-                  style={[
-                    styles.stepperBox,
-                    {
-                      backgroundColor: palette.bgElevated,
-                      borderColor: palette.borderSubtle,
-                    },
-                  ]}
-                >
-                  <SpringPressable
-                    haptic="selection"
-                    scaleTo={0.9}
-                    onPress={() => stepHour(-1)}
-                    style={styles.stepBtn}
-                  >
-                    <Text
-                      style={{
-                        fontSize: scaled(18),
-                        fontWeight: '700',
-                        color: palette.textPrimary,
-                      }}
-                    >
-                      −
-                    </Text>
-                  </SpringPressable>
-                  <View style={{ alignItems: 'center', minWidth: 38 }}>
-                    <Text
-                      style={{
-                        fontSize: scaled(18),
-                        fontFamily,
-                        fontWeight: '700',
-                        color: palette.textPrimary,
-                      }}
-                    >
-                      {is24h
-                        ? String(hour24).padStart(2, '0')
-                        : String(displayHour12).padStart(2, '0')}
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: scaled(10),
-                        fontFamily,
-                        color: palette.textMuted,
-                      }}
-                    >
-                      HR
-                    </Text>
-                  </View>
-                  <SpringPressable
-                    haptic="selection"
-                    scaleTo={0.9}
-                    onPress={() => stepHour(1)}
-                    style={styles.stepBtn}
-                  >
-                    <Text
-                      style={{
-                        fontSize: scaled(18),
-                        fontWeight: '700',
-                        color: palette.textPrimary,
-                      }}
-                    >
-                      +
-                    </Text>
-                  </SpringPressable>
-                </View>
-
-                <Text
-                  style={{
-                    fontSize: scaled(20),
-                    fontWeight: '800',
-                    color: palette.textMuted,
-                  }}
-                >
-                  :
-                </Text>
-
-                {/* Minute Stepper */}
-                <View
-                  style={[
-                    styles.stepperBox,
-                    {
-                      backgroundColor: palette.bgElevated,
-                      borderColor: palette.borderSubtle,
-                    },
-                  ]}
-                >
-                  <SpringPressable
-                    haptic="selection"
-                    scaleTo={0.9}
-                    onPress={() => stepMinute(-5)}
-                    style={styles.stepBtn}
-                  >
-                    <Text
-                      style={{
-                        fontSize: scaled(18),
-                        fontWeight: '700',
-                        color: palette.textPrimary,
-                      }}
-                    >
-                      −
-                    </Text>
-                  </SpringPressable>
-                  <View style={{ alignItems: 'center', minWidth: 38 }}>
-                    <Text
-                      style={{
-                        fontSize: scaled(18),
-                        fontFamily,
-                        fontWeight: '700',
-                        color: palette.textPrimary,
-                      }}
-                    >
-                      {String(minute).padStart(2, '0')}
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: scaled(10),
-                        fontFamily,
-                        color: palette.textMuted,
-                      }}
-                    >
-                      MIN
-                    </Text>
-                  </View>
-                  <SpringPressable
-                    haptic="selection"
-                    scaleTo={0.9}
-                    onPress={() => stepMinute(5)}
-                    style={styles.stepBtn}
-                  >
-                    <Text
-                      style={{
-                        fontSize: scaled(18),
-                        fontWeight: '700',
-                        color: palette.textPrimary,
-                      }}
-                    >
-                      +
-                    </Text>
-                  </SpringPressable>
-                </View>
-
-                {/* AM/PM Toggle when in 12h mode */}
-                {!is24h && (
                   <View
                     style={[
-                      styles.meridiemBox,
+                      styles.dateInputBox,
                       {
                         backgroundColor: palette.bgElevated,
-                        borderColor: palette.borderSubtle,
+                        borderColor: deadlineError ? palette.danger : palette.borderSubtle,
                       },
                     ]}
                   >
-                    <Pressable
-                      onPress={() => setMeridiem(false)}
+                    <TextInput
+                      value={selectedDateKey}
+                      onChangeText={handleDateTextChange}
+                      placeholder="2026-12-22"
+                      placeholderTextColor={palette.textMuted}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={{
+                        flex: 1,
+                        color: palette.textPrimary,
+                        fontSize: scaled(14.5),
+                        fontFamily,
+                        fontWeight: '600',
+                        paddingVertical: 10,
+                        paddingLeft: 12,
+                        paddingRight: 6,
+                      }}
+                    />
+                    <SpringPressable
+                      accessibilityLabel="Toggle calendar picker"
+                      haptic="selection"
+                      scaleTo={0.9}
+                      onPress={() => setCalendarOpen((open) => !open)}
                       style={[
-                        styles.meridiemBtn,
-                        !isPm && { backgroundColor: palette.accentCoral },
+                        styles.calendarToggleBtn,
+                        {
+                          backgroundColor: calendarOpen
+                            ? palette.accentCoralSoft
+                            : 'transparent',
+                        },
                       ]}
                     >
-                      <Text
-                        style={{
-                          fontSize: scaled(12),
-                          fontFamily,
-                          fontWeight: '700',
-                          color: !isPm ? '#FFFFFF' : palette.textSecondary,
-                        }}
-                      >
-                        AM
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setMeridiem(true)}
-                      style={[
-                        styles.meridiemBtn,
-                        isPm && { backgroundColor: palette.accentCoral },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          fontSize: scaled(12),
-                          fontFamily,
-                          fontWeight: '700',
-                          color: isPm ? '#FFFFFF' : palette.textSecondary,
-                        }}
-                      >
-                        PM
-                      </Text>
-                    </Pressable>
+                      <CalendarGlyph
+                        color={calendarOpen ? palette.accentCoral : palette.textMuted}
+                      />
+                    </SpringPressable>
                   </View>
-                )}
+                </View>
+
+                <View style={{ flex: 0.9 }}>
+                  <Text
+                    style={[
+                      styles.uppercaseFieldLabel,
+                      { color: palette.textSecondary, fontSize: scaled(10.5), fontFamily },
+                    ]}
+                  >
+                    TIME (HH:MM)
+                  </Text>
+                  <TextInput
+                    value={timeInput}
+                    onChangeText={(txt) => {
+                      setTimeInput(txt);
+                      setDeadlineError(false);
+                    }}
+                    placeholder={is24h ? '14:05' : '2:05 PM'}
+                    placeholderTextColor={palette.textMuted}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    style={[
+                      styles.timeInputBox,
+                      {
+                        backgroundColor: palette.bgElevated,
+                        borderColor: deadlineError ? palette.danger : palette.borderSubtle,
+                        color: palette.textPrimary,
+                        fontSize: scaled(14.5),
+                        fontFamily,
+                        fontWeight: '600',
+                      },
+                    ]}
+                  />
+                </View>
               </View>
 
-              {/* Quick Minute & Time Presets */}
-              <View style={styles.chipRow}>
-                {QUICK_MINUTES.map((m) => {
-                  const active = minute === m;
-                  return (
-                    <Pressable
-                      key={m}
-                      onPress={() => setMinute(m)}
+              {/* Expandable Calendar Drawer (stays open until calendar icon is tapped again) */}
+              {calendarOpen && (
+                <View style={{ gap: 10 }}>
+                  <View
+                    style={[styles.timeDivider, { backgroundColor: palette.borderSubtle }]}
+                  />
+
+                  {/* Quick Date Shortcuts */}
+                  <View style={styles.chipRow}>
+                    {[
+                      { label: 'Today', offset: 0 },
+                      { label: 'Tomorrow', offset: 1 },
+                      { label: '+3 Days', offset: 3 },
+                      { label: 'Next Week', offset: 7 },
+                    ].map((q) => {
+                      const target = new Date();
+                      target.setDate(target.getDate() + q.offset);
+                      const active = selectedDateKey === toLocalDateKey(target.toISOString());
+                      return (
+                        <SpringPressable
+                          key={q.label}
+                          haptic="selection"
+                          scaleTo={0.94}
+                          onPress={() => selectQuickDateOffset(q.offset)}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: active
+                                ? palette.accentCoral
+                                : palette.bgElevated,
+                              borderColor: active
+                                ? palette.accentCoral
+                                : palette.borderSubtle,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={{
+                              fontSize: scaled(11.5),
+                              fontFamily,
+                              fontWeight: '700',
+                              color: active ? '#FFFFFF' : palette.textSecondary,
+                            }}
+                          >
+                            {q.label}
+                          </Text>
+                        </SpringPressable>
+                      );
+                    })}
+                  </View>
+
+                  {/* Interactive Month Calendar Grid */}
+                  <View style={styles.monthHeader}>
+                    <SpringPressable
+                      haptic="selection"
+                      scaleTo={0.88}
+                      onPress={() =>
+                        setCalendarMonth(
+                          (d) => new Date(d.getFullYear(), d.getMonth() - 1, 1)
+                        )
+                      }
                       style={[
-                        styles.miniChip,
+                        styles.monthNavBtn,
                         {
-                          backgroundColor: active
-                            ? palette.textPrimary
-                            : palette.bgElevated,
-                          borderColor: active
-                            ? palette.textPrimary
-                            : palette.borderSubtle,
+                          backgroundColor: palette.bgElevated,
+                          borderColor: palette.borderSubtle,
                         },
                       ]}
                     >
-                      <Text
-                        style={{
-                          fontSize: scaled(11),
-                          fontFamily,
-                          fontWeight: '700',
-                          color: active ? palette.bgCanvas : palette.textSecondary,
-                        }}
-                      >
-                        :{String(m).padStart(2, '0')}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-                {QUICK_TIMES.map((qt) => {
-                  const active = hour24 === qt.hour24 && minute === qt.minute;
-                  return (
-                    <Pressable
-                      key={qt.label24}
-                      onPress={() => {
-                        setHour24(qt.hour24);
-                        setMinute(qt.minute);
+                      <Text style={{ fontSize: scaled(17), color: palette.textPrimary }}>‹</Text>
+                    </SpringPressable>
+                    <Text
+                      style={{
+                        fontSize: scaled(14),
+                        fontFamily,
+                        fontWeight: '700',
+                        color: palette.textPrimary,
                       }}
+                    >
+                      {monthTitle}
+                    </Text>
+                    <SpringPressable
+                      haptic="selection"
+                      scaleTo={0.88}
+                      onPress={() =>
+                        setCalendarMonth(
+                          (d) => new Date(d.getFullYear(), d.getMonth() + 1, 1)
+                        )
+                      }
                       style={[
-                        styles.miniChip,
+                        styles.monthNavBtn,
                         {
-                          backgroundColor: active
-                            ? palette.accentSage
-                            : palette.bgElevated,
-                          borderColor: active
-                            ? palette.accentSage
-                            : palette.borderSubtle,
+                          backgroundColor: palette.bgElevated,
+                          borderColor: palette.borderSubtle,
                         },
                       ]}
                     >
+                      <Text style={{ fontSize: scaled(17), color: palette.textPrimary }}>›</Text>
+                    </SpringPressable>
+                  </View>
+
+                  <View style={styles.weekRow}>
+                    {WEEKDAYS.map((w, idx) => (
                       <Text
-                        style={{
-                          fontSize: scaled(11),
-                          fontFamily,
-                          fontWeight: '700',
-                          color: active ? '#FFFFFF' : palette.textSecondary,
-                        }}
+                        key={idx}
+                        style={[
+                          styles.weekdayLabel,
+                          { color: palette.textMuted, fontSize: scaled(11), fontFamily },
+                        ]}
                       >
-                        {is24h ? qt.label24 : qt.label12}
+                        {w}
                       </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                    ))}
+                  </View>
+
+                  <View style={styles.calendarGrid}>
+                    {calendarCells.map((cell) => {
+                      const selected = cell.key === selectedDateKey;
+                      const isToday = cell.key === todayKey;
+                      return (
+                        <View key={cell.key} style={{ width: '14.28%', padding: 1.5 }}>
+                          <Pressable
+                            onPress={() => {
+                              setSelectedDateKey(cell.key);
+                              if (!cell.inMonth) {
+                                setCalendarMonth(
+                                  new Date(cell.date.getFullYear(), cell.date.getMonth(), 1)
+                                );
+                              }
+                              setDeadlineError(false);
+                            }}
+                            style={[
+                              styles.calendarDayCell,
+                              {
+                                backgroundColor: selected
+                                  ? palette.accentCoral
+                                  : isToday
+                                  ? palette.accentCoralSoft
+                                  : palette.bgElevated,
+                                borderColor:
+                                  isToday && !selected ? palette.accentCoral : 'transparent',
+                                opacity: cell.inMonth ? 1 : 0.35,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                fontSize: scaled(12),
+                                fontFamily,
+                                fontWeight: selected || isToday ? '700' : '500',
+                                color: selected ? '#FFFFFF' : palette.textPrimary,
+                              }}
+                            >
+                              {cell.date.getDate()}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
             </View>
 
             {/* Priority */}
@@ -1221,47 +1112,8 @@ export function ActivityEditorSheet({
                   color: palette.textMuted,
                 }}
               >
-                Tap quick presets or build any custom Days / Hours / Minutes offset.
+                Build any custom Days / Hours / Minutes offset.
               </Text>
-
-              {/* Quick Reminder Preset Chips */}
-              <View style={styles.chipRow}>
-                {REMINDER_OFFSET_PRESETS.map((preset) => {
-                  const active = remindersList.some(
-                    (r) => r.minutesBefore === preset.minutesBefore && r.enabled
-                  );
-                  return (
-                    <SpringPressable
-                      key={preset.minutesBefore}
-                      haptic="selection"
-                      scaleTo={0.94}
-                      onPress={() => togglePresetReminder(preset.minutesBefore)}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active
-                            ? palette.accentSage
-                            : palette.bgElevated,
-                          borderColor: active
-                            ? palette.accentSage
-                            : palette.borderSubtle,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          fontSize: scaled(11.5),
-                          fontFamily,
-                          fontWeight: '700',
-                          color: active ? '#FFFFFF' : palette.textSecondary,
-                        }}
-                      >
-                        {preset.label}
-                      </Text>
-                    </SpringPressable>
-                  );
-                })}
-              </View>
 
               {/* Custom Reminder Offset Builder */}
               <View
@@ -1550,9 +1402,39 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   deadlineBadge: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 4.5,
     borderRadius: 999,
+  },
+  deadlineInputsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 10,
+  },
+  uppercaseFieldLabel: {
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+  },
+  dateInputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingRight: 5,
+  },
+  calendarToggleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timeInputBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   monthHeader: {
     flexDirection: 'row',
@@ -1560,9 +1442,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   monthNavBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1580,8 +1463,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   calendarDayCell: {
-    height: 34,
-    borderRadius: 9,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1590,43 +1473,6 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     width: '100%',
     marginVertical: 2,
-  },
-  timeStepperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  stepperBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    gap: 4,
-  },
-  stepBtn: {
-    width: 32,
-    height: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  meridiemBox: {
-    flexDirection: 'row',
-    borderWidth: 1,
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  meridiemBtn: {
-    paddingHorizontal: 11,
-    paddingVertical: 11,
-  },
-  miniChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: 1,
   },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   chip: {

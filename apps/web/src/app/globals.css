@@ -1747,3 +1747,273 @@ button {
     grid-column: 1 / -1;
   }
 }
+
+/* ============================================================================
+   Redesigned Deadline Row, Expandable Calendar Drawer & Reminders Card
+   ============================================================================ */
+
+.deadline-inputs-row {
+  display: grid;
+  grid-template-columns: 1.15fr 0.9fr;
+  gap: 0.75rem;
+}
+
+.deadline-upper-label {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  margin-bottom: 0.4rem;
+}
+
+.date-input-wrap {
+  display: flex;
+  align-items: center;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding-right: 0.3rem;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.date-input-wrap:focus-within {
+  border-color: var(--accent-coral);
+  box-shadow: 0 0 0 3px var(--accent-coral-soft);
+}
+
+.date-text-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.94rem;
+  font-weight: 600;
+  padding: 0.62rem 0.4rem 0.62rem 0.78rem;
+  outline: none;
+}
+
+.calendar-toggle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+
+.calendar-toggle-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.calendar-toggle-btn.is-open {
+  background: var(--accent-coral-soft);
+  color: var(--accent-coral);
+}
+
+.calendar-drawer {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+  animation: calendar-drawer-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes calendar-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.reminders-panel {
+  padding: 1rem 1.1rem;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 0.85rem;
+}
+
+.reminder-custom-card {
+  padding: 0.9rem 1rem;
+  border-radius: 13px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 0.75rem;
+}
+
+.reminder-stepper-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.reminder-stepper-col {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.reminder-stepper-col label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.reminder-stepper {
+  display: flex;
+  align-items: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 11px;
+  overflow: hidden;
+}
+
+.reminder-stepper button {
+  width: 34px;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.reminder-stepper button:hover {
+  background: var(--bg-subtle);
+}
+
+.reminder-stepper input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  font-weight: 700;
+  outline: none;
+  appearance: textfield;
+}
+
+.reminder-stepper input::-webkit-outer-spin-button,
+.reminder-stepper input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.reminder-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.reminder-preview-text {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--accent-coral);
+}
+
+.reminder-active-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.reminder-active-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.ios-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 42px;
+  height: 24px;
+  cursor: pointer;
+}
+
+.ios-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+
+.ios-switch-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background 0.18s ease;
+}
+
+.ios-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ios-switch input:checked + .ios-switch-track {
+  background: var(--accent-sage);
+}
+
+.ios-switch input:checked + .ios-switch-track::after {
+  transform: translateX(18px);
+}
+
+.reminder-remove-btn {
+  border: 0;
+  background: transparent;
+  color: var(--danger);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0.2rem 0.35rem;
+  border-radius: 6px;
+}
+
+.reminder-remove-btn:hover {
+  background: var(--danger-soft);
+}
+
+@media (max-width: 640px) {
+  .deadline-inputs-row {
+    grid-template-columns: 1fr;
+  }
+}
+
