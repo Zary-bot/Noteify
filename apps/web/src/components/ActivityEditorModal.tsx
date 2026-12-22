@@ -3,18 +3,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CATEGORY_SWATCHES,
-  REMINDER_OFFSET_PRESETS,
   composeOffsetMinutes,
   formatDeadlineDisplay,
   formatReminderOffsetLabel,
-  formatTimeDisplay,
   toLocalDateKey,
   type Activity,
   type ActivityDraftInput,
   type Priority,
   type RecurrenceFrequency,
 } from '@noteify/shared';
-import { Bell, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Clock, Plus, Trash2, X } from 'lucide-react';
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus, Trash2, X } from 'lucide-react';
 import { useNoteify } from '@/context/NoteifyProvider';
 import { MarkdownView } from './MarkdownView';
 
@@ -25,8 +23,12 @@ interface ActivityEditorModalProps {
   onClose: () => void;
 }
 
-const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-const QUICK_TIME_PRESETS = ['09:00', '12:00', '15:00', '18:00', '21:00'] as const;
+interface ReminderDraftItem {
+  minutesBefore: number;
+  enabled: boolean;
+}
+
+const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 function toLocalDateInput(date: Date): string {
   const y = date.getFullYear();
@@ -35,30 +37,65 @@ function toLocalDateInput(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-function toLocalTimeInput(date: Date): string {
-  const h = String(date.getHours()).padStart(2, '0');
-  const m = String(date.getMinutes()).padStart(2, '0');
-  return `${h}:${m}`;
+function parseYmd(dateKey: string): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const check = new Date(year, month, day);
+  if (
+    check.getFullYear() !== year ||
+    check.getMonth() !== month ||
+    check.getDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month, day };
 }
 
 function parseDateKeyToMonthStart(dateKey: string): Date {
-  const [y, m] = dateKey.split('-').map(Number);
-  if (Number.isFinite(y) && Number.isFinite(m)) {
-    return new Date(y, m - 1, 1);
-  }
+  const parts = parseYmd(dateKey);
+  if (parts) return new Date(parts.year, parts.month, 1);
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), 1);
 }
 
-function parseTimeParts(timeStr: string): { hour24: number; minute: number } {
-  const [hRaw, mRaw] = timeStr.split(':').map(Number);
-  const hour24 = Number.isFinite(hRaw) ? Math.max(0, Math.min(23, hRaw)) : 9;
-  const minute = Number.isFinite(mRaw) ? Math.max(0, Math.min(59, mRaw)) : 0;
-  return { hour24, minute };
+function parseFlexibleTime(input: string): { hour24: number; minute: number } | null {
+  const trimmed = input.trim();
+  const match = /^(\d{1,2}):(\d{2})\s*(am|pm)?$/i.exec(trimmed);
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const meridiem = match[3]?.toLowerCase();
+  if (minute < 0 || minute > 59) return null;
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null;
+    if (meridiem === 'pm' && hour !== 12) hour += 12;
+    if (meridiem === 'am' && hour === 12) hour = 0;
+  } else if (hour < 0 || hour > 23) {
+    return null;
+  }
+  return { hour24: hour, minute };
 }
 
-function formatTimeParts(hour24: number, minute: number): string {
-  return `${String(hour24).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+function formatTimeForInput(hour24: number, minute: number, is24h: boolean): string {
+  const mm = String(minute).padStart(2, '0');
+  if (is24h) {
+    return `${String(hour24).padStart(2, '0')}:${mm}`;
+  }
+  const suffix = hour24 >= 12 ? 'PM' : 'AM';
+  const h12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${h12}:${mm} ${suffix}`;
+}
+
+function buildDateFromInputs(dateText: string, timeText: string): Date | null {
+  const parts = parseYmd(dateText);
+  const time = parseFlexibleTime(timeText);
+  if (!parts || !time) return null;
+  const d = new Date(parts.year, parts.month, parts.day, time.hour24, time.minute, 0, 0);
+  if (Number.isNaN(d.getTime())) return null;
+  return d;
 }
 
 export function ActivityEditorModal({
@@ -116,6 +153,7 @@ function ActivityEditorForm({
     if (initialDateKey) return initialDateKey;
     return toLocalDateInput(new Date(Date.now() + 2 * 3_600_000));
   });
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [pickerMonth, setPickerMonth] = useState(() => {
     if (editingActivity) {
       return parseDateKeyToMonthStart(toLocalDateInput(new Date(editingActivity.deadline)));
@@ -127,7 +165,7 @@ function ActivityEditorForm({
     const dt = editingActivity
       ? new Date(editingActivity.deadline)
       : new Date(Date.now() + 2 * 3_600_000);
-    return toLocalTimeInput(dt);
+    return formatTimeForInput(dt.getHours(), dt.getMinutes(), timeFormat === '24h');
   });
 
   const [priority, setPriority] = useState<Priority>(
@@ -161,19 +199,23 @@ function ActivityEditorForm({
     () => editingActivity?.recurrenceRule?.interval ?? 1
   );
 
-  const [selectedOffsets, setSelectedOffsets] = useState<number[]>(() => {
+  const [remindersList, setRemindersList] = useState<ReminderDraftItem[]>(() => {
     if (editingActivity) {
-      return Array.from(
-        new Set(
-          editingActivity.reminders
-            .filter((r) => r.enabled)
-            .map((r) => r.offsetMinutes)
-        )
-      ).sort((a, b) => b - a);
+      const seen = new Map<number, boolean>();
+      for (const r of editingActivity.reminders) {
+        seen.set(r.offsetMinutes, r.enabled);
+      }
+      return Array.from(seen.entries())
+        .map(([minutesBefore, enabled]) => ({ minutesBefore, enabled }))
+        .sort((a, b) => b.minutesBefore - a.minutesBefore);
     }
-    const defaults: number[] = [];
-    if (state.preferences.defaultDayReminder) defaults.push(1440);
-    if (state.preferences.defaultHourReminder) defaults.push(60);
+    const defaults: ReminderDraftItem[] = [];
+    if (state.preferences.defaultDayReminder) {
+      defaults.push({ minutesBefore: 1440, enabled: true });
+    }
+    if (state.preferences.defaultHourReminder) {
+      defaults.push({ minutesBefore: 60, enabled: true });
+    }
     return defaults;
   });
 
@@ -213,15 +255,15 @@ function ActivityEditorForm({
     [pickerMonth]
   );
 
-  const { hour24, minute } = parseTimeParts(timeStr);
-  const isPm = hour24 >= 12;
-  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  const parsedDeadlinePreview = useMemo(
+    () => buildDateFromInputs(dateStr, timeStr),
+    [dateStr, timeStr]
+  );
 
   const deadlinePreview = useMemo(() => {
-    const dt = new Date(`${dateStr}T${timeStr}`);
-    if (Number.isNaN(dt.getTime())) return 'Select a valid date & time';
-    return formatDeadlineDisplay(dt.toISOString(), timeFormat);
-  }, [dateStr, timeStr, timeFormat]);
+    if (!parsedDeadlinePreview) return 'Invalid date / time';
+    return formatDeadlineDisplay(parsedDeadlinePreview.toISOString(), timeFormat);
+  }, [parsedDeadlinePreview, timeFormat]);
 
   const customOffsetPreviewMinutes = composeOffsetMinutes(
     customDays,
@@ -248,36 +290,26 @@ function ActivityEditorForm({
     setPickerMonth(new Date(d.getFullYear(), d.getMonth(), 1));
   };
 
-  const handleHour12Change = (nextHour12: number) => {
-    const next24 = isPm
-      ? nextHour12 === 12
-        ? 12
-        : nextHour12 + 12
-      : nextHour12 === 12
-      ? 0
-      : nextHour12;
-    setTimeStr(formatTimeParts(next24, minute));
-  };
-
-  const handleAmPmToggle = (nextPm: boolean) => {
-    if (nextPm === isPm) return;
-    const next24 = nextPm ? (hour24 + 12) % 24 : (hour24 + 12) % 24;
-    setTimeStr(formatTimeParts(next24, minute));
-  };
-
-  const toggleOffsetPreset = (minutesBefore: number) => {
-    setSelectedOffsets((prev) =>
-      prev.includes(minutesBefore)
-        ? prev.filter((m) => m !== minutesBefore)
-        : [...prev, minutesBefore].sort((a, b) => b - a)
-    );
+  const handleDateInputChange = (value: string) => {
+    setDateStr(value);
+    const parsed = parseYmd(value);
+    if (parsed) {
+      setPickerMonth(new Date(parsed.year, parsed.month, 1));
+    }
   };
 
   const handleAddCustomOffset = () => {
     const total = composeOffsetMinutes(customDays, customHours, customMinutes);
-    setSelectedOffsets((prev) =>
-      prev.includes(total) ? prev : [...prev, total].sort((a, b) => b - a)
-    );
+    setRemindersList((prev) => {
+      if (prev.some((r) => r.minutesBefore === total)) {
+        return prev.map((r) =>
+          r.minutesBefore === total ? { ...r, enabled: true } : r
+        );
+      }
+      return [...prev, { minutesBefore: total, enabled: true }].sort(
+        (a, b) => b.minutesBefore - a.minutesBefore
+      );
+    });
   };
 
   const handleAddSubtask = () => {
@@ -306,9 +338,9 @@ function ActivityEditorForm({
       return;
     }
 
-    const parsedDeadline = new Date(`${dateStr}T${timeStr}`);
-    if (!dateStr || !timeStr || Number.isNaN(parsedDeadline.getTime())) {
-      setTitleError('Please choose a valid due date and time.');
+    const parsedDeadline = buildDateFromInputs(dateStr, timeStr);
+    if (!parsedDeadline) {
+      setTitleError('Please enter a valid date (YYYY-MM-DD) and time.');
       triggerShake();
       return;
     }
@@ -331,12 +363,13 @@ function ActivityEditorForm({
               interval: Math.max(1, recurrenceInterval),
             },
       subtasks,
-      dayReminder: selectedOffsets.includes(1440),
-      hourReminder: selectedOffsets.includes(60),
+      dayReminder: remindersList.some((r) => r.minutesBefore === 1440 && r.enabled),
+      hourReminder: remindersList.some((r) => r.minutesBefore === 60 && r.enabled),
       customReminder: null,
-      customReminders: selectedOffsets.map((minutesBefore) => ({
-        minutesBefore,
-        enabled: true,
+      customReminders: remindersList.map((r) => ({
+        minutesBefore: r.minutesBefore,
+        enabled: r.enabled,
+        label: formatReminderOffsetLabel(r.minutesBefore),
       })),
     };
 
@@ -407,217 +440,147 @@ function ActivityEditorForm({
             )}
           </div>
 
-          {/* Visual Date & Time Picker */}
+          {/* Deadline Card — Compact Date (with expandable Calendar) + Typeable Time */}
           <div className="picker-card">
             <div className="picker-header">
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                <CalendarIcon size={15} style={{ color: 'var(--accent-coral)' }} />
-                <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>Due date & time</span>
-              </div>
+              <span style={{ fontWeight: 700, fontSize: '0.96rem' }}>Deadline</span>
               <span className="badge badge-coral mono-text">{deadlinePreview}</span>
             </div>
 
-            {/* Quick Date Shortcuts */}
-            <div className="picker-shortcuts">
-              <button
-                type="button"
-                id="date-shortcut-today"
-                className="filter-pill"
-                style={{ fontSize: '0.75rem', padding: '0.26rem 0.65rem' }}
-                onClick={() => applyDateShortcut(0)}
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                id="date-shortcut-tomorrow"
-                className="filter-pill"
-                style={{ fontSize: '0.75rem', padding: '0.26rem 0.65rem' }}
-                onClick={() => applyDateShortcut(1)}
-              >
-                Tomorrow
-              </button>
-              <button
-                type="button"
-                id="date-shortcut-nextweek"
-                className="filter-pill"
-                style={{ fontSize: '0.75rem', padding: '0.26rem 0.65rem' }}
-                onClick={() => applyDateShortcut(7)}
-              >
-                +1 Week
-              </button>
-            </div>
-
-            {/* Interactive Calendar Month Grid */}
-            <div>
-              <div className="picker-header" style={{ marginBottom: '0.45rem' }}>
-                <button
-                  type="button"
-                  id="picker-prev-month"
-                  className="btn-icon"
-                  style={{ width: 30, height: 30 }}
-                  aria-label="Previous month"
-                  onClick={() =>
-                    setPickerMonth((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))
-                  }
-                >
-                  <ChevronLeft size={15} />
-                </button>
-                <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>{pickerMonthLabel}</span>
-                <button
-                  type="button"
-                  id="picker-next-month"
-                  className="btn-icon"
-                  style={{ width: 30, height: 30 }}
-                  aria-label="Next month"
-                  onClick={() =>
-                    setPickerMonth((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))
-                  }
-                >
-                  <ChevronRight size={15} />
-                </button>
-              </div>
-
-              <div className="mini-cal-weekdays">
-                {WEEKDAYS.map((wd) => (
-                  <div key={wd} className="mini-cal-weekday">
-                    {wd}
-                  </div>
-                ))}
-              </div>
-              <div className="mini-cal-grid">
-                {calendarCells.map((cell) => {
-                  const isSelected = cell.key === dateStr;
-                  const isToday = cell.key === todayKey;
-                  return (
-                    <button
-                      key={cell.key}
-                      type="button"
-                      className={`mini-cal-day ${!cell.inMonth ? 'is-outside' : ''} ${
-                        isToday ? 'is-today' : ''
-                      } ${isSelected ? 'is-selected' : ''}`}
-                      onClick={() => {
-                        setDateStr(cell.key);
-                        if (!cell.inMonth) {
-                          setPickerMonth(
-                            new Date(cell.date.getFullYear(), cell.date.getMonth(), 1)
-                          );
-                        }
-                      }}
-                    >
-                      {cell.date.getDate()}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Interactive 12h / 24h Time Picker */}
-            <div
-              style={{
-                paddingTop: '0.65rem',
-                borderTop: '1px solid var(--border-subtle)',
-                display: 'grid',
-                gap: '0.55rem',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', fontWeight: 600 }}>
-                  <Clock size={14} style={{ color: 'var(--accent-coral)' }} />
-                  Time ({timeFormat === '24h' ? '24-hour' : '12-hour'})
-                </span>
-
-                <div className="time-picker-controls">
-                  {timeFormat === '24h' ? (
-                    <select
-                      id="activity-time-hour-24"
-                      className="select"
-                      aria-label="Hour (24-hour)"
-                      value={hour24}
-                      onChange={(e) => setTimeStr(formatTimeParts(Number(e.target.value), minute))}
-                    >
-                      {Array.from({ length: 24 }, (_, h) => (
-                        <option key={h} value={h}>
-                          {String(h).padStart(2, '0')}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <select
-                      id="activity-time-hour-12"
-                      className="select"
-                      aria-label="Hour (12-hour)"
-                      value={hour12}
-                      onChange={(e) => handleHour12Change(Number(e.target.value))}
-                    >
-                      {Array.from({ length: 12 }, (_, idx) => {
-                        const h = idx + 1;
-                        return (
-                          <option key={h} value={h}>
-                            {h}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  )}
-
-                  <span style={{ fontWeight: 700, color: 'var(--text-muted)' }}>:</span>
-
-                  <select
-                    id="activity-time-minute"
-                    className="select"
-                    aria-label="Minute"
-                    value={minute}
-                    onChange={(e) => setTimeStr(formatTimeParts(hour24, Number(e.target.value)))}
+            <div className="deadline-inputs-row">
+              <div>
+                <label className="deadline-upper-label" htmlFor="activity-date-input">
+                  DATE (YYYY-MM-DD)
+                </label>
+                <div className="date-input-wrap">
+                  <input
+                    id="activity-date-input"
+                    type="text"
+                    className="date-text-input mono-text"
+                    placeholder="2026-12-22"
+                    value={dateStr}
+                    onChange={(e) => handleDateInputChange(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    id="activity-calendar-toggle"
+                    className={`calendar-toggle-btn ${calendarOpen ? 'is-open' : ''}`}
+                    aria-label="Toggle calendar picker"
+                    aria-expanded={calendarOpen}
+                    onClick={() => setCalendarOpen((open) => !open)}
                   >
-                    {Array.from({ length: 60 }, (_, m) => (
-                      <option key={m} value={m}>
-                        {String(m).padStart(2, '0')}
-                      </option>
-                    ))}
-                  </select>
-
-                  {timeFormat === '12h' && (
-                    <div className="ampm-toggle" role="group" aria-label="AM or PM">
-                      <button
-                        type="button"
-                        id="activity-time-am"
-                        className={`ampm-btn ${!isPm ? 'is-active' : ''}`}
-                        onClick={() => handleAmPmToggle(false)}
-                      >
-                        AM
-                      </button>
-                      <button
-                        type="button"
-                        id="activity-time-pm"
-                        className={`ampm-btn ${isPm ? 'is-active' : ''}`}
-                        onClick={() => handleAmPmToggle(true)}
-                      >
-                        PM
-                      </button>
-                    </div>
-                  )}
+                    <CalendarIcon size={17} />
+                  </button>
                 </div>
               </div>
 
-              <div className="picker-shortcuts">
-                {QUICK_TIME_PRESETS.map((preset) => {
-                  const presetIso = new Date(`${dateStr}T${preset}`).toISOString();
-                  const label = formatTimeDisplay(presetIso, timeFormat);
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      className={`filter-pill ${timeStr === preset ? 'is-active' : ''}`}
-                      style={{ fontSize: '0.74rem', padding: '0.24rem 0.6rem' }}
-                      onClick={() => setTimeStr(preset)}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
+              <div>
+                <label className="deadline-upper-label" htmlFor="activity-time-input">
+                  TIME (HH:MM)
+                </label>
+                <input
+                  id="activity-time-input"
+                  type="text"
+                  className="input mono-text"
+                  placeholder={timeFormat === '24h' ? '14:05' : '2:05 PM'}
+                  value={timeStr}
+                  onChange={(e) => setTimeStr(e.target.value)}
+                />
               </div>
             </div>
+
+            {/* Expandable Calendar Drawer (stays open until calendar icon is clicked again) */}
+            {calendarOpen && (
+              <div className="calendar-drawer">
+                <div className="picker-shortcuts">
+                  {[
+                    { id: 'date-shortcut-today', label: 'Today', offset: 0 },
+                    { id: 'date-shortcut-tomorrow', label: 'Tomorrow', offset: 1 },
+                    { id: 'date-shortcut-3days', label: '+3 Days', offset: 3 },
+                    { id: 'date-shortcut-nextweek', label: 'Next Week', offset: 7 },
+                  ].map((q) => {
+                    const target = new Date();
+                    target.setDate(target.getDate() + q.offset);
+                    const active = dateStr === toLocalDateInput(target);
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        id={q.id}
+                        className={`filter-pill ${active ? 'is-active' : ''}`}
+                        style={{ fontSize: '0.78rem', padding: '0.32rem 0.78rem' }}
+                        onClick={() => applyDateShortcut(q.offset)}
+                      >
+                        {q.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div>
+                  <div className="picker-header" style={{ marginBottom: '0.5rem' }}>
+                    <button
+                      type="button"
+                      id="picker-prev-month"
+                      className="btn-icon"
+                      style={{ width: 32, height: 32 }}
+                      aria-label="Previous month"
+                      onClick={() =>
+                        setPickerMonth((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))
+                      }
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+                    <span style={{ fontWeight: 700, fontSize: '0.92rem' }}>{pickerMonthLabel}</span>
+                    <button
+                      type="button"
+                      id="picker-next-month"
+                      className="btn-icon"
+                      style={{ width: 32, height: 32 }}
+                      aria-label="Next month"
+                      onClick={() =>
+                        setPickerMonth((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))
+                      }
+                    >
+                      <ChevronRight size={15} />
+                    </button>
+                  </div>
+
+                  <div className="mini-cal-weekdays">
+                    {WEEKDAYS.map((wd, idx) => (
+                      <div key={idx} className="mini-cal-weekday">
+                        {wd}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mini-cal-grid">
+                    {calendarCells.map((cell) => {
+                      const isSelected = cell.key === dateStr;
+                      const isToday = cell.key === todayKey;
+                      return (
+                        <button
+                          key={cell.key}
+                          type="button"
+                          className={`mini-cal-day ${!cell.inMonth ? 'is-outside' : ''} ${
+                            isToday ? 'is-today' : ''
+                          } ${isSelected ? 'is-selected' : ''}`}
+                          onClick={() => {
+                            setDateStr(cell.key);
+                            if (!cell.inMonth) {
+                              setPickerMonth(
+                                new Date(cell.date.getFullYear(), cell.date.getMonth(), 1)
+                              );
+                            }
+                          }}
+                        >
+                          {cell.date.getDate()}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="form-row-3">
@@ -848,119 +811,143 @@ function ActivityEditorForm({
             </div>
           </div>
 
-          {/* Customizable Reminders */}
-          <div
-            style={{
-              padding: '0.95rem 1.05rem',
-              borderRadius: '14px',
-              background: 'var(--bg-subtle)',
-              display: 'grid',
-              gap: '0.7rem',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-              <span className="field-label" style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                <Bell size={14} style={{ color: 'var(--accent-coral)' }} />
-                Remind me before deadline
-              </span>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                {selectedOffsets.length} active
-              </span>
+          {/* Customizable Reminders (matches redesigned card without preset chips) */}
+          <div className="reminders-panel">
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--text-primary)' }}>
+                Reminders (Local Alarm + Synced Push)
+              </div>
+              <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                Build any custom Days / Hours / Minutes offset.
+              </p>
             </div>
 
-            {/* Quick Preset Chips */}
-            <div className="pill-row">
-              {REMINDER_OFFSET_PRESETS.map((preset) => {
-                const active = selectedOffsets.includes(preset.minutesBefore);
-                return (
-                  <button
-                    key={preset.minutesBefore}
-                    type="button"
-                    id={`reminder-preset-${preset.minutesBefore}`}
-                    className={`filter-pill ${active ? 'is-active' : ''}`}
-                    style={{ fontSize: '0.75rem', padding: '0.28rem 0.66rem' }}
-                    onClick={() => toggleOffsetPreset(preset.minutesBefore)}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Custom Offset Builder (Days + Hours + Minutes) */}
-            <div style={{ display: 'grid', gap: '0.45rem', paddingTop: '0.45rem', borderTop: '1px solid var(--border-subtle)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                  Custom offset builder
-                </span>
-                <span className="badge badge-sage">
-                  Preview: {formatReminderOffsetLabel(customOffsetPreviewMinutes)}
-                </span>
+            {/* Nested Custom Reminder Offset Box */}
+            <div className="reminder-custom-card">
+              <div style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--text-primary)' }}>
+                Custom Reminder Offset
               </div>
 
-              <div className="reminder-builder-row">
-                <div className="reminder-mini-field">
-                  <label htmlFor="reminder-custom-days">Days</label>
-                  <input
-                    id="reminder-custom-days"
-                    type="number"
-                    min={0}
-                    max={365}
-                    className="input"
-                    value={customDays}
-                    onChange={(e) => setCustomDays(Math.max(0, Number(e.target.value) || 0))}
-                  />
-                </div>
-                <div className="reminder-mini-field">
-                  <label htmlFor="reminder-custom-hours">Hours</label>
-                  <input
-                    id="reminder-custom-hours"
-                    type="number"
-                    min={0}
-                    max={23}
-                    className="input"
-                    value={customHours}
-                    onChange={(e) => setCustomHours(Math.max(0, Number(e.target.value) || 0))}
-                  />
-                </div>
-                <div className="reminder-mini-field">
-                  <label htmlFor="reminder-custom-minutes">Minutes</label>
-                  <input
-                    id="reminder-custom-minutes"
-                    type="number"
-                    min={0}
-                    max={59}
-                    className="input"
-                    value={customMinutes}
-                    onChange={(e) => setCustomMinutes(Math.max(0, Number(e.target.value) || 0))}
-                  />
-                </div>
+              <div className="reminder-stepper-grid">
+                {[
+                  {
+                    id: 'reminder-custom-days',
+                    label: 'Days',
+                    value: customDays,
+                    max: 365,
+                    set: setCustomDays,
+                  },
+                  {
+                    id: 'reminder-custom-hours',
+                    label: 'Hours',
+                    value: customHours,
+                    max: 23,
+                    set: setCustomHours,
+                  },
+                  {
+                    id: 'reminder-custom-minutes',
+                    label: 'Mins',
+                    value: customMinutes,
+                    max: 59,
+                    set: setCustomMinutes,
+                  },
+                ].map((field) => (
+                  <div key={field.id} className="reminder-stepper-col">
+                    <label htmlFor={field.id}>{field.label}</label>
+                    <div className="reminder-stepper">
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${field.label}`}
+                        onClick={() => field.set((v) => Math.max(0, v - 1))}
+                      >
+                        −
+                      </button>
+                      <input
+                        id={field.id}
+                        type="number"
+                        min={0}
+                        max={field.max}
+                        value={field.value}
+                        onChange={(e) =>
+                          field.set(Math.max(0, Math.min(field.max, Number(e.target.value) || 0)))
+                        }
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Increase ${field.label}`}
+                        onClick={() => field.set((v) => Math.min(field.max, v + 1))}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="reminder-preview-row">
+                <span className="reminder-preview-text">
+                  Preview: {formatReminderOffsetLabel(customOffsetPreviewMinutes)}
+                </span>
                 <button
                   type="button"
                   id="reminder-custom-add-btn"
-                  className="btn btn-secondary btn-sm"
-                  style={{ height: '38px' }}
+                  className="btn btn-primary btn-sm"
                   onClick={handleAddCustomOffset}
                 >
-                  <Plus size={14} /> Add
+                  + Add custom reminder
                 </button>
               </div>
             </div>
 
-            {/* Active Reminder Chips */}
-            {selectedOffsets.length > 0 && (
-              <div className="reminder-chip-list">
-                {selectedOffsets.map((mins) => (
-                  <span key={mins} className="reminder-chip">
-                    <span>{formatReminderOffsetLabel(mins)}</span>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${formatReminderOffsetLabel(mins)} reminder`}
-                      onClick={() => toggleOffsetPreset(mins)}
+            {/* Active Reminder Rows */}
+            {remindersList.length === 0 ? (
+              <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                No reminders scheduled for this activity.
+              </p>
+            ) : (
+              <div className="reminder-active-list">
+                {remindersList.map((rem) => (
+                  <div key={rem.minutesBefore} className="reminder-active-row">
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        fontSize: '0.88rem',
+                        color: rem.enabled ? 'var(--text-primary)' : 'var(--text-muted)',
+                      }}
                     >
-                      <X size={12} />
-                    </button>
-                  </span>
+                      {formatReminderOffsetLabel(rem.minutesBefore)}
+                    </span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.8rem' }}>
+                      <label className="ios-switch" aria-label={`Toggle ${formatReminderOffsetLabel(rem.minutesBefore)}`}>
+                        <input
+                          type="checkbox"
+                          checked={rem.enabled}
+                          onChange={(e) =>
+                            setRemindersList((prev) =>
+                              prev.map((item) =>
+                                item.minutesBefore === rem.minutesBefore
+                                  ? { ...item, enabled: e.target.checked }
+                                  : item
+                              )
+                            )
+                          }
+                        />
+                        <span className="ios-switch-track" />
+                      </label>
+                      <button
+                        type="button"
+                        className="reminder-remove-btn"
+                        aria-label={`Remove ${formatReminderOffsetLabel(rem.minutesBefore)} reminder`}
+                        onClick={() =>
+                          setRemindersList((prev) =>
+                            prev.filter((item) => item.minutesBefore !== rem.minutesBefore)
+                          )
+                        }
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
                 ))}
               </div>
             )}
