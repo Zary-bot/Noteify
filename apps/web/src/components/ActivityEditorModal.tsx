@@ -187,7 +187,8 @@ function ActivityEditorForm({
 
   const [title, setTitle] = useState(() => editingActivity?.title ?? '');
   const [titleError, setTitleError] = useState<string | null>(null);
-  const [isShaking, setIsShaking] = useState(false);
+  const [deadlineError, setDeadlineError] = useState<string | null>(null);
+  const [shakeTarget, setShakeTarget] = useState<'title' | 'deadline' | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -330,13 +331,13 @@ function ActivityEditorForm({
     customMinutes
   );
 
-  const triggerShake = () => {
+  const triggerShake = (target: 'title' | 'deadline') => {
     if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
-    setIsShaking(false);
+    setShakeTarget(null);
     requestAnimationFrame(() => {
-      setIsShaking(true);
+      setShakeTarget(target);
       shakeTimerRef.current = setTimeout(() => {
-        setIsShaking(false);
+        setShakeTarget(null);
       }, 460);
     });
   };
@@ -346,12 +347,14 @@ function ActivityEditorForm({
     d.setDate(d.getDate() + daysFromToday);
     const key = toLocalDateInput(d);
     setDateStr(key);
+    setDeadlineError(null);
     setPickerMonth(new Date(d.getFullYear(), d.getMonth(), 1));
   };
 
   const handleDateInputChange = (value: string) => {
     const formatted = formatDateDigitsInput(value);
     setDateStr(formatted);
+    setDeadlineError(null);
     const parsed = parseYmd(formatted);
     if (parsed) {
       setPickerMonth(new Date(parsed.year, parsed.month, 1));
@@ -360,6 +363,7 @@ function ActivityEditorForm({
 
   const handleTimeInputChange = (value: string) => {
     setTimeStr(formatTimeDigitsInput(value, is24h));
+    setDeadlineError(null);
   };
 
   const handleAddCustomOffset = () => {
@@ -397,19 +401,22 @@ function ActivityEditorForm({
 
     if (!title.trim()) {
       setTitleError('Please enter an activity title before saving.');
-      triggerShake();
+      setDeadlineError(null);
+      triggerShake('title');
       titleInputRef.current?.focus();
       return;
     }
 
     const parsedDeadline = buildDateFromInputs(dateStr, timeStr, is24h, meridiem);
     if (!parsedDeadline) {
-      setTitleError('Please enter a valid date (YYYY-MM-DD) and time (HH:MM).');
-      triggerShake();
+      setTitleError(null);
+      setDeadlineError('Please enter a valid date (YYYY-MM-DD) and time (HH:MM).');
+      triggerShake('deadline');
       return;
     }
 
     setTitleError(null);
+    setDeadlineError(null);
 
     const draft: ActivityDraftInput = {
       id: editingActivity?.id,
@@ -451,7 +458,7 @@ function ActivityEditorForm({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`modal-panel ${isShaking ? 'is-shaking' : ''}`}>
+      <div className="modal-panel">
         <div className="modal-header">
           <div>
             <p className="eyebrow">
@@ -484,7 +491,9 @@ function ActivityEditorForm({
             <input
               ref={titleInputRef}
               id="activity-title-input"
-              className={`input ${titleError ? 'is-invalid' : ''}`}
+              className={`input ${titleError ? 'is-invalid' : ''} ${
+                shakeTarget === 'title' ? 'is-shaking' : ''
+              }`}
               maxLength={140}
               aria-invalid={Boolean(titleError)}
               aria-describedby={titleError ? 'activity-title-error' : undefined}
@@ -505,11 +514,23 @@ function ActivityEditorForm({
           </div>
 
           {/* Deadline Card — Compact Date (with expandable Calendar) + Typeable Time */}
-          <div className="picker-card">
+          <div
+            className={`picker-card ${shakeTarget === 'deadline' ? 'is-shaking' : ''}`}
+            style={
+              deadlineError
+                ? { borderColor: 'var(--danger)' }
+                : undefined
+            }
+          >
             <div className="picker-header">
               <span style={{ fontWeight: 700, fontSize: '0.96rem' }}>Deadline</span>
               <span className="badge badge-coral mono-text">{deadlinePreview}</span>
             </div>
+            {deadlineError && (
+              <p id="activity-deadline-error" className="field-error-msg" role="alert" style={{ margin: 0 }}>
+                {deadlineError}
+              </p>
+            )}
 
             <div className="deadline-inputs-row">
               <div>

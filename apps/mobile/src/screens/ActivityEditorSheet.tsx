@@ -202,7 +202,8 @@ export function ActivityEditorSheet({
 }: ActivityEditorSheetProps) {
   const { state, palette, fontFamily, scaled, saveActivity } = useMobileNoteify();
   const keyboardHeight = useKeyboardInset();
-  const { shakeStyle, triggerShake } = useShakeAnimation();
+  const titleShake = useShakeAnimation();
+  const deadlineShake = useShakeAnimation();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
   const timeFormat = state.preferences.timeFormat ?? '12h';
@@ -415,7 +416,8 @@ export function ActivityEditorSheet({
           ? 'Activity title is required before saving.'
           : 'Please pick a valid deadline date and time.'
       );
-      triggerShake();
+      if (missingTitle) titleShake.triggerShake();
+      if (invalidDeadline) deadlineShake.triggerShake();
       scrollRef.current?.scrollTo({ y: 0, animated: true });
       return;
     }
@@ -454,7 +456,7 @@ export function ActivityEditorSheet({
         style={[styles.root, { backgroundColor: palette.bgCanvas }]}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <Animated.View style={[{ flex: 1 }, shakeStyle]}>
+        <View style={{ flex: 1 }}>
           <View style={[styles.topBar, { borderBottomColor: palette.borderSubtle }]}>
             <Pressable onPress={onClose} hitSlop={8}>
               <Text
@@ -522,7 +524,7 @@ export function ActivityEditorSheet({
               </View>
             )}
 
-            {/* Activity Title */}
+            {/* Activity Title — only this input shakes when empty */}
             <Text
               style={[
                 styles.label,
@@ -535,38 +537,41 @@ export function ActivityEditorSheet({
             >
               Activity Title *
             </Text>
-            <TextInput
-              placeholder="e.g. Submit architecture review"
-              placeholderTextColor={palette.textMuted}
-              value={title}
-              onChangeText={(text) => {
-                setTitle(text);
-                if (titleError && text.trim()) {
-                  setTitleError(false);
-                  if (!deadlineError) setValidationMessage(null);
-                }
-              }}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: palette.bgSurface,
-                  borderColor: titleError ? palette.danger : palette.borderSubtle,
-                  borderWidth: titleError ? 1.8 : 1,
-                  color: palette.textPrimary,
-                  fontSize: scaled(14.5),
-                  fontFamily,
-                },
-              ]}
-            />
+            <Animated.View style={titleShake.shakeStyle}>
+              <TextInput
+                placeholder="e.g. Submit architecture review"
+                placeholderTextColor={palette.textMuted}
+                value={title}
+                onChangeText={(text) => {
+                  setTitle(text);
+                  if (titleError && text.trim()) {
+                    setTitleError(false);
+                    if (!deadlineError) setValidationMessage(null);
+                  }
+                }}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: palette.bgSurface,
+                    borderColor: titleError ? palette.danger : palette.borderSubtle,
+                    borderWidth: titleError ? 1.8 : 1,
+                    color: palette.textPrimary,
+                    fontSize: scaled(14.5),
+                    fontFamily,
+                  },
+                ]}
+              />
+            </Animated.View>
 
-            {/* Deadline Card — Compact Date (with expandable Calendar) + Typeable Time */}
-            <View
+            {/* Deadline Card — only this card shakes when date/time is invalid */}
+            <Animated.View
               style={[
                 styles.pickerCard,
                 {
                   backgroundColor: palette.bgSurface,
                   borderColor: deadlineError ? palette.danger : palette.borderSubtle,
                 },
+                deadlineShake.shakeStyle,
               ]}
             >
               <View style={styles.pickerSummaryRow}>
@@ -895,7 +900,7 @@ export function ActivityEditorSheet({
                   </View>
                 </View>
               )}
-            </View>
+            </Animated.View>
 
             {/* Priority */}
             <Text
@@ -1455,7 +1460,7 @@ export function ActivityEditorSheet({
               </Text>
             </SpringPressable>
           </ScrollView>
-        </Animated.View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );

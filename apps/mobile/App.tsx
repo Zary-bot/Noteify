@@ -31,6 +31,153 @@ const TABS: Array<{ id: MobileTab; label: string }> = [
   { id: 'settings', label: 'Settings' },
 ];
 
+/** Minimal crisp geometric tab icons rendered natively with zero icon-font dependencies. */
+function TabIcon({ id, color }: { id: MobileTab; color: string }) {
+  if (id === 'upcoming') {
+    // Clock icon
+    return (
+      <View style={styles.iconBox}>
+        <View
+          style={{
+            width: 17,
+            height: 17,
+            borderRadius: 9,
+            borderWidth: 1.7,
+            borderColor: color,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <View
+            style={{
+              position: 'absolute',
+              top: 3,
+              width: 1.6,
+              height: 5,
+              borderRadius: 1,
+              backgroundColor: color,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              left: 7,
+              top: 7,
+              width: 4.5,
+              height: 1.6,
+              borderRadius: 1,
+              backgroundColor: color,
+            }}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  if (id === 'calendar') {
+    // Calendar icon
+    return (
+      <View style={styles.iconBox}>
+        <View style={{ width: 17, height: 17, alignItems: 'center', justifyContent: 'flex-end' }}>
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 4,
+              width: 1.7,
+              height: 3.5,
+              borderRadius: 1,
+              backgroundColor: color,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              top: 0,
+              right: 4,
+              width: 1.7,
+              height: 3.5,
+              borderRadius: 1,
+              backgroundColor: color,
+            }}
+          />
+          <View
+            style={{
+              width: 15.5,
+              height: 14,
+              borderRadius: 3.2,
+              borderWidth: 1.7,
+              borderColor: color,
+              overflow: 'hidden',
+            }}
+          >
+            <View style={{ height: 1.5, backgroundColor: color, marginTop: 3.2 }} />
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-evenly',
+                marginTop: 2.2,
+              }}
+            >
+              <View style={{ width: 2.4, height: 2.4, borderRadius: 1.2, backgroundColor: color }} />
+              <View style={{ width: 2.4, height: 2.4, borderRadius: 1.2, backgroundColor: color }} />
+            </View>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  if (id === 'organize') {
+    // Organize / list-categories icon
+    return (
+      <View style={[styles.iconBox, { justifyContent: 'center', gap: 3.2 }]}>
+        {[0, 1, 2].map((row) => (
+          <View key={row} style={{ flexDirection: 'row', alignItems: 'center', gap: 2.5 }}>
+            <View style={{ width: 2.6, height: 2.6, borderRadius: 1.3, backgroundColor: color }} />
+            <View
+              style={{
+                width: row === 1 ? 10 : 12,
+                height: 1.8,
+                borderRadius: 1,
+                backgroundColor: color,
+              }}
+            />
+          </View>
+        ))}
+      </View>
+    );
+  }
+
+  // Settings sliders icon
+  return (
+    <View style={[styles.iconBox, { justifyContent: 'center', gap: 3.5 }]}>
+      {[3, 10, 5].map((knobLeft, idx) => (
+        <View
+          key={idx}
+          style={{
+            width: 16,
+            height: 4,
+            justifyContent: 'center',
+          }}
+        >
+          <View style={{ height: 1.6, borderRadius: 1, backgroundColor: color }} />
+          <View
+            style={{
+              position: 'absolute',
+              left: knobLeft,
+              width: 4.5,
+              height: 4.5,
+              borderRadius: 2.5,
+              backgroundColor: color,
+            }}
+          />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function MobileShell() {
   const { palette, fontFamily, scaled } = useMobileNoteify();
 
@@ -175,6 +322,7 @@ function MobileShell() {
 
         {TABS.map((item) => {
           const active = tab === item.id;
+          const tabColor = active ? palette.accentCoral : palette.textMuted;
           return (
             <View key={item.id} style={styles.tabSlot}>
               <SpringPressable
@@ -183,12 +331,13 @@ function MobileShell() {
                 onPress={() => handleSelectTab(item.id)}
                 style={styles.tabItem}
               >
+                <TabIcon id={item.id} color={tabColor} />
                 <Text
                   style={{
-                    fontSize: scaled(12.5),
+                    fontSize: scaled(11.5),
                     fontFamily,
                     fontWeight: active ? '700' : '500',
-                    color: active ? palette.accentCoral : palette.textMuted,
+                    color: tabColor,
                   }}
                 >
                   {item.label}
@@ -224,6 +373,12 @@ export default function App() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   body: { flex: 1, overflow: 'hidden' },
+  iconBox: {
+    width: 20,
+    height: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   fabContainer: {
     position: 'absolute',
     right: 20,
@@ -247,7 +402,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingBottom: 8,
-    paddingTop: 10,
+    paddingTop: 8,
   },
   slidingIndicator: {
     position: 'absolute',
@@ -263,6 +418,7 @@ const styles = StyleSheet.create({
   tabItem: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
+    paddingVertical: 4,
+    gap: 3,
   },
 });
