@@ -1,12 +1,63 @@
 // Supabase Edge Function: dispatch-reminders
-// Invoked every minute via pg_cron + pg_net in Phase 3 to deliver due cloud reminders
-// across Expo Push (FCM/APNs), Browser Web Push (VAPID), and Resend Email.
+// Invoked every minute via pg_cron + pg_net to deliver due cloud reminders
+// across Expo Push (FCM/APNs) and Resend Email.
+//
+// Security:
+// - Server-to-server POST only (no wildcard CORS).
+// - Requires CRON_SECRET in `Authorization: Bearer <CRON_SECRET>` or `x-cron-secret`,
+//   verified with a constant-time comparison before touching service-role queries.
+// - HTML-escapes user-controlled fields in outbound emails.
+// - Only marks reminders as sent when delivery succeeds.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const aBytes = enc.encode(a);
+  const bBytes = enc.encode(b);
+  const maxLen = Math.max(aBytes.length, bBytes.length);
+  let diff = aBytes.length ^ bBytes.length;
+  for (let i = 0; i < maxLen; i += 1) {
+    diff |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function extractCallerSecret(req: Request): string | null {
+  const authHeader = req.headers.get('authorization')?.trim() ?? '';
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    const token = authHeader.slice(7).trim();
+    if (token) return token;
+  }
+  const cronHeader = req.headers.get('x-cron-secret')?.trim() ?? '';
+  return cronHeader || null;
+}
+
 Deno.serve(async (req: Request) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: { 'Access-Control-Allow-Origin': '*' } });
+  if (req.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed' }, { status: 405 });
+  }
+
+  const expectedCronSecret = Deno.env.get('CRON_SECRET')?.trim() ?? '';
+  if (!expectedCronSecret) {
+    return Response.json(
+      { error: 'CRON_SECRET is not configured on this Edge Function' },
+      { status: 500 }
+    );
+  }
+
+  const providedSecret = extractCallerSecret(req);
+  if (!providedSecret || !timingSafeEqual(providedSecret, expectedCronSecret)) {
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
@@ -45,10 +96,12 @@ Deno.serve(async (req: Request) => {
     .limit(100);
 
   if (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    console.error('[dispatch-reminders] query failed:', error.message);
+    return Response.json({ error: 'Failed to query due reminders' }, { status: 500 });
   }
 
   let dispatchedCount = 0;
+  let failedCount = 0;
 
   for (const rem of dueReminders ?? []) {
     const activity = Array.isArray(rem.activities) ? rem.activities[0] : rem.activities;
@@ -58,6 +111,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const channels: string[] = rem.channels ?? [];
+    let allSucceeded = true;
 
     // 1. Mobile Expo Push / FCM
     if (channels.includes('push')) {
@@ -68,7 +122,7 @@ Deno.serve(async (req: Request) => {
         .eq('platform', 'expo');
 
       if (tokens && tokens.length > 0) {
-        await fetch('https://exp.host/--/api/v2/push/send', {
+        const pushRes = await fetch('https://exp.host/--/api/v2/push/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(
@@ -81,6 +135,10 @@ Deno.serve(async (req: Request) => {
             }))
           ),
         });
+        if (!pushRes.ok) {
+          allSucceeded = false;
+          console.error('[dispatch-reminders] Expo push failed:', pushRes.status);
+        }
       }
     }
 
@@ -93,7 +151,9 @@ Deno.serve(async (req: Request) => {
         .single();
 
       if (profile?.email && profile.email_reminders_enabled) {
-        await fetch('https://api.resend.com/emails', {
+        const safeTitle = escapeHtml(String(activity.title ?? ''));
+        const safeDeadline = escapeHtml(new Date(activity.deadline).toUTCString());
+        const emailRes = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${resendApiKey}`,
@@ -103,15 +163,23 @@ Deno.serve(async (req: Request) => {
             from: fromEmail,
             to: [profile.email],
             subject: `Reminder: ${activity.title} is due (${rem.label})`,
-            html: `<p>Your activity <strong>${activity.title}</strong> is scheduled for <strong>${new Date(activity.deadline).toUTCString()}</strong>.</p><p>Open Noteify on web or mobile to review notes and subtasks.</p>`,
+            html: `<p>Your activity <strong>${safeTitle}</strong> is scheduled for <strong>${safeDeadline}</strong>.</p><p>Open Noteify on web or mobile to review notes and subtasks.</p>`,
           }),
         });
+        if (!emailRes.ok) {
+          allSucceeded = false;
+          console.error('[dispatch-reminders] Resend email failed:', emailRes.status);
+        }
       }
     }
 
-    await admin.from('reminders').update({ sent_at: nowIso }).eq('id', rem.id);
-    dispatchedCount += 1;
+    if (allSucceeded) {
+      await admin.from('reminders').update({ sent_at: nowIso }).eq('id', rem.id);
+      dispatchedCount += 1;
+    } else {
+      failedCount += 1;
+    }
   }
 
-  return Response.json({ ok: true, dispatchedCount, checkedAt: nowIso });
+  return Response.json({ ok: true, dispatchedCount, failedCount, checkedAt: nowIso });
 });

@@ -166,7 +166,7 @@ If you want to compile the `.apk` offline/locally on your own machine:
    ```
 4. The APK is written to `dist/noteify-android.apk`.
 
-`pnpm build:apk` runs [`scripts/android-build.mjs`](scripts/android-build.mjs) — **the exact same script GitHub Actions uses** for releases. It regenerates the native Android project from scratch (`expo prebuild --clean`), signs with the committed key in `apps/mobile/signing/`, and refuses to build if versions are out of sync.
+`pnpm build:apk` runs [`scripts/android-build.mjs`](scripts/android-build.mjs) — **the exact same script GitHub Actions uses** for releases. It regenerates the native Android project from scratch (`expo prebuild --clean`), signs with your private release keystore (from `ANDROID_KEYSTORE_*` secrets or gitignored `apps/mobile/signing/signing.env`), and refuses to build if versions are out of sync or no private signing key is configured.
 
 ---
 
@@ -215,10 +215,10 @@ pnpm android:usb
 What keeps the two install methods identical:
 - **Same version everywhere:** `pnpm release` / `pnpm version:set` updates `app.json`, `versionCode` (`2.3.0` → `20300`, which always goes up so Android accepts the update), and every `package.json`. CI fails if anything drifts (`pnpm version:check`), and the release workflow fails if the git tag doesn't match `app.json`.
 - **Same build:** CI and `pnpm android:usb:local` both run `scripts/android-build.mjs`.
-- **Same signing key:** both sign with `apps/mobile/signing/noteify-release.keystore`, so a phone can switch between a USB install and a GitHub Release download without uninstalling.
+- **Same private signing key:** Run `pnpm android:keystore:init` once on your computer to generate a private 4096-bit keystore in gitignored `apps/mobile/signing/` and copy its 4 values into **GitHub Repo → Settings → Secrets and variables → Actions** (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Neither the keystore nor its passwords are ever committed to git.
 
-> [!NOTE]
-> `noteify-release.keystore` is the standard public React Native debug key (the same key used for v2.0.0–v2.2.0, so existing installs keep updating). It's fine for direct APK installs, but create a private upload key before publishing to the Google Play Store.
+> [!IMPORTANT]
+> The first time you switch from the old public debug-signed APK (`v2.0.0`–`v2.3.1`) to your new privately signed APK, run `pnpm android:usb --replace` once (Android requires uninstalling the old signature before installing the privately signed app). After that, every USB install and GitHub Release download will update smoothly in place.
 
 ---
 
