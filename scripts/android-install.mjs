@@ -52,11 +52,41 @@ if (!apkPath && useLocalBuild) {
   apkPath = LOCAL_APK_PATH;
 }
 
+let expectedReleaseSha256 = null;
+
+async function fetchReleaseApkSha256(releaseTag) {
+  try {
+    const apiUrl = `https://api.github.com/repos/${GITHUB_REPO}/releases/tags/${encodeURIComponent(releaseTag)}`;
+    const res = await fetch(apiUrl, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'noteify-android-installer' },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const asset = Array.isArray(data.assets)
+      ? data.assets.find((a) => a?.name === APK_ASSET_NAME)
+      : null;
+    if (typeof asset?.digest === 'string' && asset.digest.startsWith('sha256:')) {
+      return asset.digest.slice('sha256:'.length).trim().toLowerCase();
+    }
+    const bodyMatch = /SHA-256:\s*`?([a-f0-9]{64})`?/i.exec(String(data.body ?? ''));
+    return bodyMatch ? bodyMatch[1].toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
 if (!apkPath) {
   const url = `https://github.com/${GITHUB_REPO}/releases/download/${tag}/${APK_ASSET_NAME}`;
   const dir = join(DIST_DIR, 'releases', tag);
   apkPath = join(dir, APK_ASSET_NAME);
-  if (existsSync(apkPath) && statSync(apkPath).size > 1_000_000) {
+  expectedReleaseSha256 = await fetchReleaseApkSha256(tag);
+
+  const cachedValid =
+    existsSync(apkPath) &&
+    statSync(apkPath).size > 1_000_000 &&
+    (!expectedReleaseSha256 || sha256File(apkPath).toLowerCase() === expectedReleaseSha256);
+
+  if (cachedValid) {
     log(`Using cached GitHub Release APK for ${tag}: ${apkPath}`);
   } else {
     log(`Downloading ${tag} from GitHub Releases...`);
@@ -77,8 +107,21 @@ if (!apkPath) {
 }
 
 if (!existsSync(apkPath)) fail(`APK not found: ${apkPath}`);
+const actualSha256 = sha256File(apkPath).toLowerCase();
 log(`APK: ${apkPath}`);
-log(`sha256 ${sha256File(apkPath)}`);
+log(`sha256 ${actualSha256}`);
+
+if (expectedReleaseSha256) {
+  if (actualSha256 !== expectedReleaseSha256) {
+    fail(
+      `APK integrity check failed!\n` +
+        `  Expected SHA-256: ${expectedReleaseSha256}\n` +
+        `  Actual SHA-256:   ${actualSha256}\n` +
+        `  Delete ${apkPath} and re-run \`pnpm android:usb\`.`
+    );
+  }
+  log('✔ Verified SHA-256 matches GitHub Release digest.');
+}
 
 // ---------------------------------------------------------------------------
 // 2. Find the phone

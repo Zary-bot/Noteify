@@ -35,8 +35,19 @@ export function AuthSheet({ visible, onClose }: AuthSheetProps) {
     const supabase = getMobileSupabaseClient();
     if (!supabase) {
       setMessage(
-        'Set EXPO_PUBLIC_SUPABASE_URL & EXPO_PUBLIC_SUPABASE_ANON_KEY in apps/mobile/.env to connect cloud sync. Guest offline mode works immediately!'
+        __DEV__
+          ? 'Set EXPO_PUBLIC_SUPABASE_URL & EXPO_PUBLIC_SUPABASE_ANON_KEY in apps/mobile/.env to connect cloud sync. Guest offline mode works immediately!'
+          : 'Cloud sync is not enabled in this build yet. Your notes work 100% offline in Guest Mode.'
       );
+      return;
+    }
+
+    if (!email.trim()) {
+      setMessage('Please enter your email address.');
+      return;
+    }
+    if (mode === 'signup' && password.length < 8) {
+      setMessage('Password must be at least 8 characters long.');
       return;
     }
 
@@ -169,7 +180,7 @@ export function AuthSheet({ visible, onClose }: AuthSheetProps) {
           </Text>
           <TextInput
             secureTextEntry
-            placeholder="At least 6 characters"
+            placeholder="At least 8 characters"
             placeholderTextColor={palette.textMuted}
             value={password}
             onChangeText={setPassword}
