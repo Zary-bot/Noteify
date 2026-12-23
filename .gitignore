@@ -46,3 +46,7 @@ Thumbs.db
 
 # Local Android platform-tools (auto-downloaded by pnpm android:usb)
 .android-tools/
+
+# Private Android release signing (NEVER commit keystores or passwords)
+*.keystore
+apps/mobile/signing/
