@@ -36,7 +36,8 @@ if (existsSync(SIGNING_KEYSTORE) && !force) {
 mkdirSync(SIGNING_DIR, { recursive: true });
 
 const storePassword = randomBytes(24).toString('base64url');
-const keyPassword = randomBytes(24).toString('base64url');
+// PKCS12 keystores require store and key passwords to match (keytool ignores a separate -keypass).
+const keyPassword = storePassword;
 
 log('Generating private 4096-bit RSA Android release keystore (valid 25 years)...');
 run('keytool', [
