@@ -1,5 +1,5 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { mobileAuthStorage } from './secure-auth-storage';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
@@ -17,7 +17,7 @@ export function getMobileSupabaseClient(): SupabaseClient | null {
   if (!mobileClient) {
     mobileClient = createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
-        storage: AsyncStorage,
+        storage: mobileAuthStorage,
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,

@@ -499,6 +499,44 @@ export class NoteifyStoreEngine {
   }
 
   /**
+   * Clears all account-owned items and pending cloud mutations from local
+   * storage when a user signs out, preventing private notes from remaining
+   * readable on shared browsers or devices and cancelling scheduled alarms.
+   */
+  public async clearAccountDataOnSignOut(userId: string | null): Promise<void> {
+    const isAccountOwned = (ownerId: string | null) =>
+      ownerId !== null && (!userId || ownerId === userId);
+
+    const removedActivityIds = new Set(
+      this.state.activities.filter((a) => isAccountOwned(a.userId)).map((a) => a.id)
+    );
+    const removedCategoryIds = new Set(
+      this.state.categories.filter((c) => isAccountOwned(c.userId)).map((c) => c.id)
+    );
+    const removedTagIds = new Set(
+      this.state.tags.filter((t) => isAccountOwned(t.userId)).map((t) => t.id)
+    );
+
+    this.state = {
+      ...this.state,
+      activities: this.state.activities.filter((a) => !isAccountOwned(a.userId)),
+      categories: this.state.categories.filter((c) => !isAccountOwned(c.userId)),
+      tags: this.state.tags.filter((t) => !isAccountOwned(t.userId)),
+      outbox: this.state.outbox.filter((m) => {
+        if (m.entityType === 'activity') return !removedActivityIds.has(m.entityId);
+        if (m.entityType === 'category') return !removedCategoryIds.has(m.entityId);
+        if (m.entityType === 'tag') return !removedTagIds.has(m.entityId);
+        return true;
+      }),
+      lastSyncedAt: null,
+      syncStatus: 'offline-guest',
+      syncError: null,
+    };
+
+    await this.persistAndEmit(true);
+  }
+
+  /**
    * Flushes local outbox mutations to Supabase and pulls remote updates
    * using Last-Write-Wins (updatedAt) reconciliation.
    */

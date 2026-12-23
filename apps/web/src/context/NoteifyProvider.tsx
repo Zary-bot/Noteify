@@ -376,12 +376,14 @@ export function NoteifyProvider({ children }: { children: React.ReactNode }) {
   }, [engine, user]);
 
   const signOut = useCallback(async () => {
+    const signingOutUserId = user?.id ?? null;
     const supabase = getSupabaseBrowserClient();
     if (supabase) {
       await supabase.auth.signOut();
     }
+    await engine.clearAccountDataOnSignOut(signingOutUserId);
     setUser(null);
-  }, []);
+  }, [engine, user]);
 
   const value = useMemo<NoteifyContextValue>(
     () => ({
