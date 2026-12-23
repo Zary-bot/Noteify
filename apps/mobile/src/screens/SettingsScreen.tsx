@@ -79,6 +79,7 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
     state.preferences.customBackgroundColor ?? ''
   );
   const [hexError, setHexError] = useState<string | null>(null);
+  const [showCustomColors, setShowCustomColors] = useState(false);
 
   useEffect(() => {
     setAccentHexInput(state.preferences.customAccentColor ?? '');
@@ -312,7 +313,7 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
                 { color: palette.textPrimary, fontSize: scaled(16), fontFamily },
               ]}
             >
-              UI Appearance & Colors
+              Appearance & Colors
             </Text>
             <SpringPressable
               haptic="light"
@@ -327,26 +328,26 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
             >
               <Text
                 style={{
-                  fontSize: scaled(11.5),
+                  fontSize: scaled(11),
                   fontFamily,
                   fontWeight: '700',
                   color: palette.accentCoral,
                 }}
               >
-                Reset to Ivory & Gold
+                Reset
               </Text>
             </SpringPressable>
           </View>
 
           {/* Light / Dark / System */}
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
             {(['light', 'dark', 'system'] as ThemeMode[]).map((mode) => {
               const active = state.preferences.theme === mode;
               return (
                 <View key={mode} style={{ flex: 1 }}>
                   <SpringPressable
                     haptic="selection"
-                    scaleTo={0.94}
+                    scaleTo={0.95}
                     onPress={() => void setThemeMode(mode)}
                     style={[
                       styles.themePill,
@@ -362,7 +363,7 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
                   >
                     <Text
                       style={{
-                        fontSize: scaled(12.5),
+                        fontSize: scaled(12),
                         fontFamily,
                         fontWeight: '600',
                         color: active ? palette.bgCanvas : palette.textSecondary,
@@ -376,19 +377,8 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
             })}
           </View>
 
-          {/* Preset Color Themes */}
-          <Text
-            style={{
-              fontSize: scaled(12.5),
-              fontFamily,
-              fontWeight: '700',
-              color: palette.textSecondary,
-              marginTop: 4,
-            }}
-          >
-            Color Themes
-          </Text>
-          <View style={styles.themeGrid}>
+          {/* Compact Preset Theme Pills */}
+          <View style={styles.compactThemeWrap}>
             {presetThemes.map((opt) => {
               const active =
                 state.preferences.colorTheme === opt.id &&
@@ -398,7 +388,7 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
                 <SpringPressable
                   key={opt.id}
                   haptic="selection"
-                  scaleTo={0.96}
+                  scaleTo={0.95}
                   onPress={() => {
                     setHexError(null);
                     setAccentHexInput('');
@@ -410,7 +400,7 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
                     });
                   }}
                   style={[
-                    styles.themeCard,
+                    styles.compactThemeChip,
                     {
                       backgroundColor: active
                         ? palette.accentCoralSoft
@@ -419,10 +409,10 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
                     },
                   ]}
                 >
-                  <View style={styles.swatchPairRow}>
+                  <View style={styles.compactDotPair}>
                     <View
                       style={[
-                        styles.themeDot,
+                        styles.compactThemeDot,
                         {
                           backgroundColor: opt.previewCanvas,
                           borderColor: palette.borderStrong,
@@ -431,169 +421,223 @@ export function SettingsScreen({ onOpenAuth }: SettingsScreenProps) {
                     />
                     <View
                       style={[
-                        styles.themeDot,
+                        styles.compactThemeDot,
                         {
                           backgroundColor: opt.previewAccent,
                           borderColor: 'transparent',
-                        },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.themeDot,
-                        {
-                          backgroundColor: opt.previewSecondary,
-                          borderColor: 'transparent',
+                          marginLeft: -4,
                         },
                       ]}
                     />
                   </View>
                   <Text
                     style={{
-                      fontSize: scaled(13),
+                      fontSize: scaled(12),
                       fontFamily,
-                      fontWeight: '700',
+                      fontWeight: active ? '700' : '600',
                       color: active ? palette.accentCoral : palette.textPrimary,
                     }}
                   >
                     {opt.label}
-                    {opt.id === 'ivory-gold' ? ' (Default)' : ''}
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: scaled(11),
-                      fontFamily,
-                      color: palette.textMuted,
-                    }}
-                    numberOfLines={2}
-                  >
-                    {opt.description}
                   </Text>
                 </SpringPressable>
               );
             })}
           </View>
 
-          {/* Custom Accent Color */}
-          <Text
-            style={{
-              fontSize: scaled(12.5),
-              fontFamily,
-              fontWeight: '700',
-              color: palette.textSecondary,
-              marginTop: 4,
-            }}
-          >
-            Custom Accent Color
-          </Text>
-          <View style={styles.swatchRow}>
-            {ACCENT_SWATCHES.map((hex) => {
-              const active =
-                state.preferences.customAccentColor?.toUpperCase() === hex.toUpperCase();
-              return (
-                <SpringPressable
-                  key={hex}
-                  haptic="selection"
-                  scaleTo={0.88}
-                  onPress={() => handleApplyAccentHex(hex)}
-                  style={[
-                    styles.colorSwatch,
-                    {
-                      backgroundColor: hex,
-                      borderColor: active ? palette.textPrimary : 'transparent',
-                    },
-                  ]}
-                >
-                  <View />
-                </SpringPressable>
-              );
-            })}
-          </View>
-          <TextInput
-            placeholder="#C48F28 (Accent hex)"
-            placeholderTextColor={palette.textMuted}
-            value={accentHexInput}
-            onChangeText={handleApplyAccentHex}
-            autoCapitalize="characters"
+          {/* Collapsible Custom Colors Toggle */}
+          <SpringPressable
+            haptic="selection"
+            scaleTo={0.98}
+            onPress={() => setShowCustomColors((v) => !v)}
             style={[
-              styles.hexInput,
+              styles.customToggleRow,
               {
                 backgroundColor: palette.bgElevated,
-                borderColor: palette.borderSubtle,
-                color: palette.textPrimary,
-                fontSize: scaled(13.5),
-                fontFamily,
+                borderColor:
+                  showCustomColors || state.preferences.colorTheme === 'custom'
+                    ? palette.accentCoral
+                    : palette.borderSubtle,
               },
             ]}
-          />
-
-          {/* Custom Background Color */}
-          <Text
-            style={{
-              fontSize: scaled(12.5),
-              fontFamily,
-              fontWeight: '700',
-              color: palette.textSecondary,
-              marginTop: 4,
-            }}
           >
-            Custom Background Color
-          </Text>
-          <View style={styles.swatchRow}>
-            {BACKGROUND_SWATCHES.map((hex) => {
-              const active =
-                state.preferences.customBackgroundColor?.toUpperCase() ===
-                hex.toUpperCase();
-              return (
-                <SpringPressable
-                  key={hex}
-                  haptic="selection"
-                  scaleTo={0.88}
-                  onPress={() => handleApplyBgHex(hex)}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={styles.compactDotPair}>
+                <View
                   style={[
-                    styles.colorSwatch,
+                    styles.compactThemeDot,
                     {
-                      backgroundColor: hex,
-                      borderColor: active
-                        ? palette.accentCoral
-                        : palette.borderStrong,
+                      backgroundColor:
+                        state.preferences.customBackgroundColor ?? palette.bgCanvas,
+                      borderColor: palette.borderStrong,
                     },
                   ]}
-                >
-                  <View />
-                </SpringPressable>
-              );
-            })}
-          </View>
-          <TextInput
-            placeholder="#E4EBD2 (Background hex)"
-            placeholderTextColor={palette.textMuted}
-            value={bgHexInput}
-            onChangeText={handleApplyBgHex}
-            autoCapitalize="characters"
-            style={[
-              styles.hexInput,
-              {
-                backgroundColor: palette.bgElevated,
-                borderColor: palette.borderSubtle,
-                color: palette.textPrimary,
-                fontSize: scaled(13.5),
-                fontFamily,
-              },
-            ]}
-          />
-
-          {hexError && (
+                />
+                <View
+                  style={[
+                    styles.compactThemeDot,
+                    {
+                      backgroundColor:
+                        state.preferences.customAccentColor ?? palette.accentCoral,
+                      borderColor: 'transparent',
+                      marginLeft: -4,
+                    },
+                  ]}
+                />
+              </View>
+              <Text
+                style={{
+                  fontSize: scaled(12.5),
+                  fontFamily,
+                  fontWeight: '600',
+                  color: palette.textPrimary,
+                }}
+              >
+                Custom colors
+              </Text>
+            </View>
             <Text
               style={{
                 fontSize: scaled(12),
                 fontFamily,
-                color: palette.danger,
-                fontWeight: '600',
+                fontWeight: '700',
+                color: palette.textMuted,
               }}
             >
-              {hexError}
+              {showCustomColors ? '▲' : '▼'}
             </Text>
+          </SpringPressable>
+
+          {showCustomColors && (
+            <View style={{ gap: 8, paddingTop: 2 }}>
+              <View style={{ gap: 6 }}>
+                <Text
+                  style={{
+                    fontSize: scaled(11.5),
+                    fontFamily,
+                    fontWeight: '700',
+                    color: palette.textSecondary,
+                  }}
+                >
+                  Accent
+                </Text>
+                <View style={styles.swatchRow}>
+                  {ACCENT_SWATCHES.map((hex) => {
+                    const active =
+                      state.preferences.customAccentColor?.toUpperCase() ===
+                      hex.toUpperCase();
+                    return (
+                      <SpringPressable
+                        key={hex}
+                        haptic="selection"
+                        scaleTo={0.88}
+                        onPress={() => handleApplyAccentHex(hex)}
+                        style={[
+                          styles.colorSwatch,
+                          {
+                            backgroundColor: hex,
+                            borderColor: active ? palette.textPrimary : 'transparent',
+                          },
+                        ]}
+                      >
+                        <View />
+                      </SpringPressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <Text
+                  style={{
+                    fontSize: scaled(11.5),
+                    fontFamily,
+                    fontWeight: '700',
+                    color: palette.textSecondary,
+                  }}
+                >
+                  Background
+                </Text>
+                <View style={styles.swatchRow}>
+                  {BACKGROUND_SWATCHES.map((hex) => {
+                    const active =
+                      state.preferences.customBackgroundColor?.toUpperCase() ===
+                      hex.toUpperCase();
+                    return (
+                      <SpringPressable
+                        key={hex}
+                        haptic="selection"
+                        scaleTo={0.88}
+                        onPress={() => handleApplyBgHex(hex)}
+                        style={[
+                          styles.colorSwatch,
+                          {
+                            backgroundColor: hex,
+                            borderColor: active
+                              ? palette.accentCoral
+                              : palette.borderStrong,
+                          },
+                        ]}
+                      >
+                        <View />
+                      </SpringPressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TextInput
+                  placeholder="Accent #C48F28"
+                  placeholderTextColor={palette.textMuted}
+                  value={accentHexInput}
+                  onChangeText={handleApplyAccentHex}
+                  autoCapitalize="characters"
+                  style={[
+                    styles.hexInput,
+                    {
+                      flex: 1,
+                      backgroundColor: palette.bgElevated,
+                      borderColor: palette.borderSubtle,
+                      color: palette.textPrimary,
+                      fontSize: scaled(12.5),
+                      fontFamily,
+                    },
+                  ]}
+                />
+                <TextInput
+                  placeholder="Bg #E4EBD2"
+                  placeholderTextColor={palette.textMuted}
+                  value={bgHexInput}
+                  onChangeText={handleApplyBgHex}
+                  autoCapitalize="characters"
+                  style={[
+                    styles.hexInput,
+                    {
+                      flex: 1,
+                      backgroundColor: palette.bgElevated,
+                      borderColor: palette.borderSubtle,
+                      color: palette.textPrimary,
+                      fontSize: scaled(12.5),
+                      fontFamily,
+                    },
+                  ]}
+                />
+              </View>
+
+              {hexError && (
+                <Text
+                  style={{
+                    fontSize: scaled(11.5),
+                    fontFamily,
+                    color: palette.danger,
+                    fontWeight: '600',
+                  }}
+                >
+                  {hexError}
+                </Text>
+              )}
+            </View>
           )}
         </View>
 
@@ -1223,50 +1267,60 @@ const styles = StyleSheet.create({
   },
   themePill: {
     alignItems: 'center',
-    paddingVertical: 9,
+    paddingVertical: 8,
     paddingHorizontal: 6,
     borderRadius: 10,
     borderWidth: 1,
   },
-  themeGrid: {
+  compactThemeWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 7,
   },
-  themeCard: {
-    width: '48%',
-    borderWidth: 1,
-    borderRadius: 13,
-    padding: 11,
-    gap: 4,
-  },
-  swatchPairRow: {
+  compactThemeChip: {
     flexDirection: 'row',
-    gap: 6,
-    marginBottom: 4,
-  },
-  themeDot: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
+    alignItems: 'center',
+    gap: 7,
     borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  compactDotPair: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  compactThemeDot: {
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+    borderWidth: 1,
+  },
+  customToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   swatchRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 9,
+    gap: 8,
   },
   colorSwatch: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     borderWidth: 2,
   },
   hexInput: {
     borderWidth: 1,
     borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
   chipWrap: {
     flexDirection: 'row',

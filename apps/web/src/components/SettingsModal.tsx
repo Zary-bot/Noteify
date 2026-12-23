@@ -15,7 +15,17 @@ import {
   type ThemeMode,
   type TimeFormat,
 } from '@noteify/shared';
-import { Palette, RefreshCw, RotateCcw, Type, Upload, Volume2, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Type,
+  Upload,
+  Volume2,
+  X,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useNoteify } from '@/context/NoteifyProvider';
 import { playWebReminderSound } from '@/lib/notifications';
@@ -60,6 +70,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [soundNotice, setSoundNotice] = useState<string | null>(null);
   const [accentHexDraft, setAccentHexDraft] = useState<string | null>(null);
   const [bgHexDraft, setBgHexDraft] = useState<string | null>(null);
+  const [showCustomColors, setShowCustomColors] = useState(false);
 
   if (!open) return null;
 
@@ -205,9 +216,41 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         </div>
 
         <div className="form-stack">
-          {/* Appearance Mode */}
-          <section>
-            <span className="field-label">Appearance mode</span>
+          {/* Appearance & Colors — Compact */}
+          <section
+            style={{
+              padding: '0.85rem 0.95rem',
+              borderRadius: '14px',
+              border: '1px solid var(--border-subtle)',
+              display: 'grid',
+              gap: '0.65rem',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.5rem',
+              }}
+            >
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Palette size={15} style={{ color: 'var(--accent-coral)' }} />
+                <span style={{ fontWeight: 600, fontSize: '0.92rem' }}>
+                  Appearance & Colors
+                </span>
+              </div>
+              <button
+                type="button"
+                id="settings-reset-ivory-gold"
+                className="btn btn-ghost btn-sm"
+                onClick={handleResetIvoryGold}
+              >
+                <RotateCcw size={12} /> Reset
+              </button>
+            </div>
+
+            {/* Light / Dark / System */}
             <div className="pill-row">
               {(['light', 'dark', 'system'] as ThemeMode[]).map((mode) => (
                 <button
@@ -217,170 +260,186 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   className={`filter-pill ${prefs.theme === mode ? 'is-active' : ''}`}
                   onClick={() => void setThemeMode(mode)}
                 >
-                  {mode === 'light'
-                    ? 'Light'
-                    : mode === 'dark'
-                    ? 'Dark'
-                    : 'Match System'}
+                  {mode === 'light' ? 'Light' : mode === 'dark' ? 'Dark' : 'System'}
                 </button>
               ))}
             </div>
-          </section>
 
-          {/* UI Color & Theme Customization */}
-          <section
-            style={{
-              padding: '1rem',
-              borderRadius: '14px',
-              border: '1px solid var(--border-subtle)',
-              display: 'grid',
-              gap: '0.75rem',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '0.5rem',
-                flexWrap: 'wrap',
-              }}
-            >
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                <Palette size={16} style={{ color: 'var(--accent-coral)' }} />
-                <span style={{ fontWeight: 600, fontSize: '0.92rem' }}>
-                  UI Color & Theme
-                </span>
-              </div>
-              <button
-                type="button"
-                id="settings-reset-ivory-gold"
-                className="btn btn-ghost btn-sm"
-                onClick={handleResetIvoryGold}
-              >
-                <RotateCcw size={13} /> Reset to Ivory & Gold
-              </button>
-            </div>
-
-            <div className="theme-swatch-grid">
-              {COLOR_THEME_OPTIONS.map((opt) => {
+            {/* Compact Preset Color Pills */}
+            <div className="pill-row">
+              {COLOR_THEME_OPTIONS.filter((opt) => opt.id !== 'custom').map((opt) => {
                 const isActive = prefs.colorTheme === opt.id;
                 return (
                   <button
                     key={opt.id}
                     type="button"
                     id={`color-theme-${opt.id}`}
-                    className={`theme-swatch-card ${isActive ? 'is-active' : ''}`}
+                    className={`filter-pill ${isActive ? 'is-active' : ''}`}
                     onClick={() => handleSelectColorTheme(opt.id)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                    }}
                   >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: '0.84rem' }}>{opt.label}</div>
-                      <div
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span
                         style={{
-                          fontSize: '0.72rem',
-                          color: 'var(--text-muted)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
+                          width: 11,
+                          height: 11,
+                          borderRadius: '50%',
+                          background: opt.previewCanvas,
+                          border: '1px solid var(--border-strong)',
+                          display: 'inline-block',
                         }}
-                      >
-                        {opt.id === 'ivory-gold' ? 'Default theme' : opt.description}
-                      </div>
-                    </div>
-                    <span className="theme-swatch-dots" aria-hidden="true">
-                      <span
-                        className="theme-swatch-dot"
-                        style={{ background: opt.previewCanvas }}
                       />
                       <span
-                        className="theme-swatch-dot"
-                        style={{ background: opt.previewAccent }}
-                      />
-                      <span
-                        className="theme-swatch-dot"
-                        style={{ background: opt.previewSecondary }}
+                        style={{
+                          width: 11,
+                          height: 11,
+                          borderRadius: '50%',
+                          background: opt.previewAccent,
+                          marginLeft: -4,
+                          display: 'inline-block',
+                        }}
                       />
                     </span>
+                    <span>{opt.label}</span>
                   </button>
                 );
               })}
             </div>
 
-            <div className="form-row-2">
-              <div>
-                <label className="field-label" htmlFor="custom-accent-hex">
-                  Custom accent color
-                </label>
-                <div className="color-picker-row">
-                  <input
-                    id="custom-accent-picker"
-                    type="color"
-                    className="color-swatch-input"
-                    aria-label="Pick custom accent color"
-                    value={activeAccentHex}
-                    onChange={(e) => handleAccentColorPick(e.target.value)}
-                  />
-                  <input
-                    id="custom-accent-hex"
-                    className="input mono-text"
-                    style={{ fontSize: '0.84rem', padding: '0.46rem 0.65rem' }}
-                    value={accentInputValue}
-                    placeholder="#C48F28"
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setAccentHexDraft(val);
-                      if (isValidHexColor(val)) {
-                        const norm = normalizeHexColor(val);
-                        if (norm) {
-                          void updatePreferences({
-                            colorTheme: 'custom',
-                            customAccentColor: norm,
-                          });
-                        }
-                      }
+            {/* Collapsible Custom Colors */}
+            <button
+              type="button"
+              id="settings-toggle-custom-colors"
+              className="btn btn-ghost btn-sm"
+              aria-expanded={showCustomColors}
+              onClick={() => setShowCustomColors((v) => !v)}
+              style={{
+                justifyContent: 'space-between',
+                width: '100%',
+                border: `1px solid ${
+                  showCustomColors || prefs.colorTheme === 'custom'
+                    ? 'var(--accent-coral)'
+                    : 'var(--border-subtle)'
+                }`,
+                borderRadius: '10px',
+                padding: '0.42rem 0.65rem',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center' }} aria-hidden="true">
+                  <span
+                    style={{
+                      width: 11,
+                      height: 11,
+                      borderRadius: '50%',
+                      background: activeBgHex,
+                      border: '1px solid var(--border-strong)',
+                      display: 'inline-block',
                     }}
-                    onBlur={() => setAccentHexDraft(null)}
                   />
-                </div>
-              </div>
+                  <span
+                    style={{
+                      width: 11,
+                      height: 11,
+                      borderRadius: '50%',
+                      background: activeAccentHex,
+                      marginLeft: -4,
+                      display: 'inline-block',
+                    }}
+                  />
+                </span>
+                <span>Custom colors</span>
+              </span>
+              {showCustomColors ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
 
-              <div>
-                <label className="field-label" htmlFor="custom-bg-hex">
-                  Custom background color
-                </label>
-                <div className="color-picker-row">
-                  <input
-                    id="custom-bg-picker"
-                    type="color"
-                    className="color-swatch-input"
-                    aria-label="Pick custom background color"
-                    value={activeBgHex}
-                    onChange={(e) => handleBgColorPick(e.target.value)}
-                  />
-                  <input
-                    id="custom-bg-hex"
-                    className="input mono-text"
-                    style={{ fontSize: '0.84rem', padding: '0.46rem 0.65rem' }}
-                    value={bgInputValue}
-                    placeholder="#E4EBD2"
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setBgHexDraft(val);
-                      if (isValidHexColor(val)) {
-                        const norm = normalizeHexColor(val);
-                        if (norm) {
-                          void updatePreferences({
-                            colorTheme: 'custom',
-                            customBackgroundColor: norm,
-                          });
+            {showCustomColors && (
+              <div className="form-row-2" style={{ paddingTop: '0.15rem' }}>
+                <div>
+                  <label className="field-label" htmlFor="custom-accent-hex">
+                    Accent
+                  </label>
+                  <div className="color-picker-row">
+                    <input
+                      id="custom-accent-picker"
+                      type="color"
+                      className="color-swatch-input"
+                      aria-label="Pick custom accent color"
+                      value={activeAccentHex}
+                      onChange={(e) => handleAccentColorPick(e.target.value)}
+                    />
+                    <input
+                      id="custom-accent-hex"
+                      className="input mono-text"
+                      style={{ fontSize: '0.82rem', padding: '0.4rem 0.55rem' }}
+                      value={accentInputValue}
+                      placeholder="#C48F28"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setAccentHexDraft(val);
+                        if (isValidHexColor(val)) {
+                          const norm = normalizeHexColor(val);
+                          if (norm) {
+                            void updatePreferences({
+                              colorTheme: 'custom',
+                              customAccentColor: norm,
+                            });
+                          }
                         }
-                      }
-                    }}
-                    onBlur={() => setBgHexDraft(null)}
-                  />
+                      }}
+                      onBlur={() => setAccentHexDraft(null)}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="field-label" htmlFor="custom-bg-hex">
+                    Background
+                  </label>
+                  <div className="color-picker-row">
+                    <input
+                      id="custom-bg-picker"
+                      type="color"
+                      className="color-swatch-input"
+                      aria-label="Pick custom background color"
+                      value={activeBgHex}
+                      onChange={(e) => handleBgColorPick(e.target.value)}
+                    />
+                    <input
+                      id="custom-bg-hex"
+                      className="input mono-text"
+                      style={{ fontSize: '0.82rem', padding: '0.4rem 0.55rem' }}
+                      value={bgInputValue}
+                      placeholder="#E4EBD2"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setBgHexDraft(val);
+                        if (isValidHexColor(val)) {
+                          const norm = normalizeHexColor(val);
+                          if (norm) {
+                            void updatePreferences({
+                              colorTheme: 'custom',
+                              customBackgroundColor: norm,
+                            });
+                          }
+                        }
+                      }}
+                      onBlur={() => setBgHexDraft(null)}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </section>
 
           {/* Typography: Font Family & Font Size */}
