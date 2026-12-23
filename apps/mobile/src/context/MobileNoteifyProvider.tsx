@@ -304,10 +304,12 @@ export function MobileNoteifyProvider({ children }: { children: React.ReactNode 
   }, [engine, user]);
 
   const signOut = useCallback(async () => {
+    const signingOutUserId = user?.id ?? null;
     const supabase = getMobileSupabaseClient();
     if (supabase) await supabase.auth.signOut();
+    await engine.clearAccountDataOnSignOut(signingOutUserId);
     setUser(null);
-  }, []);
+  }, [engine, user]);
 
   const value = useMemo<MobileNoteifyContextValue>(
     () => ({
