@@ -22,6 +22,8 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
     (a) => !a.deletedAt && !a.userId
   ).length;
 
+  const isProd = process.env.NODE_ENV === 'production';
+
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -30,8 +32,15 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) {
       setErrorMsg(
-        'Cloud sync credentials are not configured yet (NEXT_PUBLIC_SUPABASE_URL). Your desk works 100% offline in Guest Mode right now!'
+        isProd
+          ? 'Cloud sync is currently unavailable. Your desk works 100% offline in Guest Mode right now!'
+          : 'Cloud sync credentials are not configured yet (NEXT_PUBLIC_SUPABASE_URL). Your desk works 100% offline in Guest Mode right now!'
       );
+      return;
+    }
+
+    if (mode === 'signup' && password.length < 8) {
+      setErrorMsg('Password must be at least 8 characters long.');
       return;
     }
 
@@ -74,7 +83,9 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) {
       setErrorMsg(
-        'Configure NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local to enable Google OAuth. You can continue using the offline desk immediately!'
+        isProd
+          ? 'Google sign-in is not enabled on this deployment yet. You can continue using the offline desk immediately!'
+          : 'Configure NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local to enable Google OAuth. You can continue using the offline desk immediately!'
       );
       return;
     }
@@ -240,9 +251,9 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
               id="auth-password-input"
               type="password"
               required
-              minLength={6}
+              minLength={8}
               className="input"
-              placeholder="At least 6 characters"
+              placeholder="At least 8 characters"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />

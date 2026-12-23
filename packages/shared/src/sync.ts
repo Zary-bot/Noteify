@@ -749,7 +749,11 @@ export class NoteifyStoreEngine {
       }
 
       // 5. Best-effort sync of user preferences with public.profiles (backward-compatible)
+      // Keep device-local `customSoundUri` (base64 data URI on web / file:// URI on mobile)
+      // out of cloud JSONB so audio blobs never bloat or leak across devices.
       let nextPreferences = this.state.preferences;
+      const localCustomSoundUri = this.state.preferences.customSoundUri;
+      const localCustomSoundName = this.state.preferences.customSoundName;
       try {
         const { data: profileRow, error: profileErr } = await supabase
           .from('profiles')
@@ -762,6 +766,8 @@ export class NoteifyStoreEngine {
             ...DEFAULT_PREFERENCES,
             ...this.state.preferences,
             ...(profileRow.preferences as Record<string, unknown>),
+            customSoundUri: localCustomSoundUri,
+            customSoundName: localCustomSoundName,
           });
           if (parsedRemote.success && !this.state.lastSyncedAt) {
             nextPreferences = parsedRemote.data;
@@ -769,13 +775,17 @@ export class NoteifyStoreEngine {
         }
 
         if (!profileErr) {
+          const cloudSafePreferences: UserPreferences = {
+            ...nextPreferences,
+            customSoundUri: null,
+          };
           await supabase
             .from('profiles')
             .update({
               theme: nextPreferences.theme,
               push_reminders_enabled: nextPreferences.pushRemindersEnabled,
               email_reminders_enabled: nextPreferences.emailRemindersEnabled,
-              preferences: nextPreferences,
+              preferences: cloudSafePreferences,
               updated_at: new Date().toISOString(),
             })
             .eq('id', userId);
