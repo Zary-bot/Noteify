@@ -61,37 +61,89 @@ function parseDateKeyToMonthStart(dateKey: string): Date {
   return new Date(now.getFullYear(), now.getMonth(), 1);
 }
 
-function parseFlexibleTime(input: string): { hour24: number; minute: number } | null {
-  const trimmed = input.trim();
-  const match = /^(\d{1,2}):(\d{2})\s*(am|pm)?$/i.exec(trimmed);
-  if (!match) return null;
-  let hour = Number(match[1]);
-  const minute = Number(match[2]);
-  const meridiem = match[3]?.toLowerCase();
-  if (minute < 0 || minute > 59) return null;
-  if (meridiem) {
-    if (hour < 1 || hour > 12) return null;
-    if (meridiem === 'pm' && hour !== 12) hour += 12;
-    if (meridiem === 'am' && hour === 12) hour = 0;
-  } else if (hour < 0 || hour > 23) {
-    return null;
+/** Strictly digits-only auto-formatter for YYYY-MM-DD (blocks all letters). */
+function formatDateDigitsInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  const year = digits.slice(0, 4);
+  let month = digits.slice(4, 6);
+  let day = digits.slice(6, 8);
+
+  if (month.length === 2) {
+    const mNum = Number(month);
+    if (mNum === 0) month = '01';
+    else if (mNum > 12) month = '12';
   }
-  return { hour24: hour, minute };
+  if (day.length === 2) {
+    const dNum = Number(day);
+    if (dNum === 0) day = '01';
+    else if (dNum > 31) day = '31';
+  }
+
+  if (digits.length <= 4) return year;
+  if (digits.length <= 6) return `${year}-${month}`;
+  return `${year}-${month}-${day}`;
 }
 
-function formatTimeForInput(hour24: number, minute: number, is24h: boolean): string {
+/** Strictly digits-only auto-formatter for HH:MM (blocks all letters). */
+function formatTimeDigitsInput(raw: string, is24h: boolean): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 4);
+  let hh = digits.slice(0, 2);
+  let mm = digits.slice(2, 4);
+
+  if (hh.length === 2) {
+    const hNum = Number(hh);
+    if (is24h) {
+      if (hNum > 23) hh = '23';
+    } else {
+      if (hNum === 0) hh = '12';
+      else if (hNum > 12) hh = '12';
+    }
+  }
+  if (mm.length === 2) {
+    const mNum = Number(mm);
+    if (mNum > 59) mm = '59';
+  }
+
+  if (digits.length <= 2) return hh;
+  return `${hh}:${mm}`;
+}
+
+function formatTimeDigitsFromParts(hour24: number, minute: number, is24h: boolean): string {
   const mm = String(minute).padStart(2, '0');
   if (is24h) {
     return `${String(hour24).padStart(2, '0')}:${mm}`;
   }
-  const suffix = hour24 >= 12 ? 'PM' : 'AM';
   const h12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-  return `${h12}:${mm} ${suffix}`;
+  return `${String(h12).padStart(2, '0')}:${mm}`;
 }
 
-function buildDateFromInputs(dateText: string, timeText: string): Date | null {
+function parseMaskedTime(
+  input: string,
+  is24h: boolean,
+  meridiem: 'AM' | 'PM'
+): { hour24: number; minute: number } | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(input.trim());
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (minute < 0 || minute > 59) return null;
+  if (is24h) {
+    if (hour < 0 || hour > 23) return null;
+    return { hour24: hour, minute };
+  }
+  if (hour < 1 || hour > 12) return null;
+  const hour24 = meridiem === 'PM' ? (hour === 12 ? 12 : hour + 12) : hour === 12 ? 0 : hour;
+  return { hour24, minute };
+}
+
+function buildDateFromInputs(
+  dateText: string,
+  timeText: string,
+  is24h: boolean,
+  meridiem: 'AM' | 'PM'
+): Date | null {
   const parts = parseYmd(dateText);
-  const time = parseFlexibleTime(timeText);
+  const time = parseMaskedTime(timeText, is24h, meridiem);
   if (!parts || !time) return null;
   const d = new Date(parts.year, parts.month, parts.day, time.hour24, time.minute, 0, 0);
   if (Number.isNaN(d.getTime())) return null;
@@ -161,11 +213,18 @@ function ActivityEditorForm({
     if (initialDateKey) return parseDateKeyToMonthStart(initialDateKey);
     return parseDateKeyToMonthStart(toLocalDateInput(new Date(Date.now() + 2 * 3_600_000)));
   });
+  const is24h = timeFormat === '24h';
   const [timeStr, setTimeStr] = useState(() => {
     const dt = editingActivity
       ? new Date(editingActivity.deadline)
       : new Date(Date.now() + 2 * 3_600_000);
-    return formatTimeForInput(dt.getHours(), dt.getMinutes(), timeFormat === '24h');
+    return formatTimeDigitsFromParts(dt.getHours(), dt.getMinutes(), is24h);
+  });
+  const [meridiem, setMeridiem] = useState<'AM' | 'PM'>(() => {
+    const dt = editingActivity
+      ? new Date(editingActivity.deadline)
+      : new Date(Date.now() + 2 * 3_600_000);
+    return dt.getHours() >= 12 ? 'PM' : 'AM';
   });
 
   const [priority, setPriority] = useState<Priority>(
@@ -256,8 +315,8 @@ function ActivityEditorForm({
   );
 
   const parsedDeadlinePreview = useMemo(
-    () => buildDateFromInputs(dateStr, timeStr),
-    [dateStr, timeStr]
+    () => buildDateFromInputs(dateStr, timeStr, is24h, meridiem),
+    [dateStr, timeStr, is24h, meridiem]
   );
 
   const deadlinePreview = useMemo(() => {
@@ -291,11 +350,16 @@ function ActivityEditorForm({
   };
 
   const handleDateInputChange = (value: string) => {
-    setDateStr(value);
-    const parsed = parseYmd(value);
+    const formatted = formatDateDigitsInput(value);
+    setDateStr(formatted);
+    const parsed = parseYmd(formatted);
     if (parsed) {
       setPickerMonth(new Date(parsed.year, parsed.month, 1));
     }
+  };
+
+  const handleTimeInputChange = (value: string) => {
+    setTimeStr(formatTimeDigitsInput(value, is24h));
   };
 
   const handleAddCustomOffset = () => {
@@ -338,9 +402,9 @@ function ActivityEditorForm({
       return;
     }
 
-    const parsedDeadline = buildDateFromInputs(dateStr, timeStr);
+    const parsedDeadline = buildDateFromInputs(dateStr, timeStr, is24h, meridiem);
     if (!parsedDeadline) {
-      setTitleError('Please enter a valid date (YYYY-MM-DD) and time.');
+      setTitleError('Please enter a valid date (YYYY-MM-DD) and time (HH:MM).');
       triggerShake();
       return;
     }
@@ -456,6 +520,8 @@ function ActivityEditorForm({
                   <input
                     id="activity-date-input"
                     type="text"
+                    inputMode="numeric"
+                    maxLength={10}
                     className="date-text-input mono-text"
                     placeholder="2026-12-22"
                     value={dateStr}
@@ -478,14 +544,32 @@ function ActivityEditorForm({
                 <label className="deadline-upper-label" htmlFor="activity-time-input">
                   TIME (HH:MM)
                 </label>
-                <input
-                  id="activity-time-input"
-                  type="text"
-                  className="input mono-text"
-                  placeholder={timeFormat === '24h' ? '14:05' : '2:05 PM'}
-                  value={timeStr}
-                  onChange={(e) => setTimeStr(e.target.value)}
-                />
+                <div className="date-input-wrap">
+                  <input
+                    id="activity-time-input"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={5}
+                    className="date-text-input mono-text"
+                    placeholder={is24h ? '14:05' : '02:05'}
+                    value={timeStr}
+                    onChange={(e) => handleTimeInputChange(e.target.value)}
+                  />
+                  {!is24h && (
+                    <>
+                      <span className="time-meridiem-divider" aria-hidden="true" />
+                      <button
+                        type="button"
+                        id="activity-time-meridiem-toggle"
+                        className="time-meridiem-btn"
+                        aria-label={`Switch to ${meridiem === 'PM' ? 'AM' : 'PM'}`}
+                        onClick={() => setMeridiem((prev) => (prev === 'PM' ? 'AM' : 'PM'))}
+                      >
+                        {meridiem}
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
 
