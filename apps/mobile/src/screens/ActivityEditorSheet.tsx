@@ -57,40 +57,89 @@ function parseYmd(dateKey: string): { year: number; month: number; day: number }
   return { year, month, day };
 }
 
-/**
- * Parses both 24-hour ("14:05", "9:30") and 12-hour ("2:05 PM", "12:00am") inputs.
- */
-function parseFlexibleTime(input: string): { hour24: number; minute: number } | null {
-  const trimmed = input.trim();
-  const match = /^(\d{1,2}):(\d{2})\s*(am|pm)?$/i.exec(trimmed);
-  if (!match) return null;
-  let hour = Number(match[1]);
-  const minute = Number(match[2]);
-  const meridiem = match[3]?.toLowerCase();
-  if (minute < 0 || minute > 59) return null;
-  if (meridiem) {
-    if (hour < 1 || hour > 12) return null;
-    if (meridiem === 'pm' && hour !== 12) hour += 12;
-    if (meridiem === 'am' && hour === 12) hour = 0;
-  } else if (hour < 0 || hour > 23) {
-    return null;
+/** Strictly digits-only auto-formatter for YYYY-MM-DD (blocks all letters). */
+function formatDateDigitsInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  const year = digits.slice(0, 4);
+  let month = digits.slice(4, 6);
+  let day = digits.slice(6, 8);
+
+  if (month.length === 2) {
+    const mNum = Number(month);
+    if (mNum === 0) month = '01';
+    else if (mNum > 12) month = '12';
   }
-  return { hour24: hour, minute };
+  if (day.length === 2) {
+    const dNum = Number(day);
+    if (dNum === 0) day = '01';
+    else if (dNum > 31) day = '31';
+  }
+
+  if (digits.length <= 4) return year;
+  if (digits.length <= 6) return `${year}-${month}`;
+  return `${year}-${month}-${day}`;
 }
 
-function formatTimeForInput(hour24: number, minute: number, is24h: boolean): string {
+/** Strictly digits-only auto-formatter for HH:MM (blocks all letters). */
+function formatTimeDigitsInput(raw: string, is24h: boolean): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 4);
+  let hh = digits.slice(0, 2);
+  let mm = digits.slice(2, 4);
+
+  if (hh.length === 2) {
+    const hNum = Number(hh);
+    if (is24h) {
+      if (hNum > 23) hh = '23';
+    } else {
+      if (hNum === 0) hh = '12';
+      else if (hNum > 12) hh = '12';
+    }
+  }
+  if (mm.length === 2) {
+    const mNum = Number(mm);
+    if (mNum > 59) mm = '59';
+  }
+
+  if (digits.length <= 2) return hh;
+  return `${hh}:${mm}`;
+}
+
+function formatTimeDigitsFromParts(hour24: number, minute: number, is24h: boolean): string {
   const mm = String(minute).padStart(2, '0');
   if (is24h) {
     return `${String(hour24).padStart(2, '0')}:${mm}`;
   }
-  const suffix = hour24 >= 12 ? 'PM' : 'AM';
   const h12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-  return `${h12}:${mm} ${suffix}`;
+  return `${String(h12).padStart(2, '0')}:${mm}`;
 }
 
-function buildDateFromInputs(dateText: string, timeText: string): Date | null {
+function parseMaskedTime(
+  input: string,
+  is24h: boolean,
+  meridiem: 'AM' | 'PM'
+): { hour24: number; minute: number } | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(input.trim());
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (minute < 0 || minute > 59) return null;
+  if (is24h) {
+    if (hour < 0 || hour > 23) return null;
+    return { hour24: hour, minute };
+  }
+  if (hour < 1 || hour > 12) return null;
+  const hour24 = meridiem === 'PM' ? (hour === 12 ? 12 : hour + 12) : hour === 12 ? 0 : hour;
+  return { hour24, minute };
+}
+
+function buildDateFromInputs(
+  dateText: string,
+  timeText: string,
+  is24h: boolean,
+  meridiem: 'AM' | 'PM'
+): Date | null {
   const parts = parseYmd(dateText);
-  const time = parseFlexibleTime(timeText);
+  const time = parseMaskedTime(timeText, is24h, meridiem);
   if (!parts || !time) return null;
   const d = new Date(parts.year, parts.month, parts.day, time.hour24, time.minute, 0, 0);
   if (Number.isNaN(d.getTime())) return null;
@@ -167,7 +216,8 @@ export function ActivityEditorSheet({
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
-  const [timeInput, setTimeInput] = useState('17:00');
+  const [timeInput, setTimeInput] = useState('05:00');
+  const [meridiem, setMeridiem] = useState<'AM' | 'PM'>('PM');
   const [priority, setPriority] = useState<Priority>('medium');
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [tagIds, setTagIds] = useState<string[]>([]);
@@ -207,7 +257,8 @@ export function ActivityEditorSheet({
       setRichNotes(editingActivity.richNotes);
       setSelectedDateKey(ymd);
       setCalendarMonth(new Date(dt.getFullYear(), dt.getMonth(), 1));
-      setTimeInput(formatTimeForInput(dt.getHours(), dt.getMinutes(), is24h));
+      setTimeInput(formatTimeDigitsFromParts(dt.getHours(), dt.getMinutes(), is24h));
+      setMeridiem(dt.getHours() >= 12 ? 'PM' : 'AM');
       setPriority(editingActivity.priority);
       setCategoryId(editingActivity.categoryId);
       setTagIds(editingActivity.tagIds);
@@ -239,8 +290,9 @@ export function ActivityEditorSheet({
           : new Date(def.getFullYear(), def.getMonth(), 1)
       );
       setTimeInput(
-        formatTimeForInput(def.getHours(), Math.floor(def.getMinutes() / 5) * 5, is24h)
+        formatTimeDigitsFromParts(def.getHours(), Math.floor(def.getMinutes() / 5) * 5, is24h)
       );
+      setMeridiem(def.getHours() >= 12 ? 'PM' : 'AM');
       setPriority('medium');
       setCategoryId(categories[0]?.id ?? null);
       setTagIds([]);
@@ -286,8 +338,8 @@ export function ActivityEditorSheet({
   );
 
   const previewDate = useMemo(
-    () => buildDateFromInputs(selectedDateKey, timeInput),
-    [selectedDateKey, timeInput]
+    () => buildDateFromInputs(selectedDateKey, timeInput, is24h, meridiem),
+    [selectedDateKey, timeInput, is24h, meridiem]
   );
 
   const customOffsetTotal = composeOffsetMinutes(
@@ -305,12 +357,18 @@ export function ActivityEditorSheet({
   };
 
   const handleDateTextChange = (text: string) => {
-    setSelectedDateKey(text);
-    const parsed = parseYmd(text);
+    const formatted = formatDateDigitsInput(text);
+    setSelectedDateKey(formatted);
+    const parsed = parseYmd(formatted);
     if (parsed) {
       setCalendarMonth(new Date(parsed.year, parsed.month, 1));
       setDeadlineError(false);
     }
+  };
+
+  const handleTimeTextChange = (text: string) => {
+    setTimeInput(formatTimeDigitsInput(text, is24h));
+    setDeadlineError(false);
   };
 
   const handleAddCustomReminder = () => {
@@ -566,6 +624,8 @@ export function ActivityEditorSheet({
                       onChangeText={handleDateTextChange}
                       placeholder="2026-12-22"
                       placeholderTextColor={palette.textMuted}
+                      keyboardType="number-pad"
+                      maxLength={10}
                       autoCapitalize="none"
                       autoCorrect={false}
                       style={{
@@ -600,7 +660,7 @@ export function ActivityEditorSheet({
                   </View>
                 </View>
 
-                <View style={{ flex: 0.9 }}>
+                <View style={{ flex: 0.95 }}>
                   <Text
                     style={[
                       styles.uppercaseFieldLabel,
@@ -609,28 +669,67 @@ export function ActivityEditorSheet({
                   >
                     TIME (HH:MM)
                   </Text>
-                  <TextInput
-                    value={timeInput}
-                    onChangeText={(txt) => {
-                      setTimeInput(txt);
-                      setDeadlineError(false);
-                    }}
-                    placeholder={is24h ? '14:05' : '2:05 PM'}
-                    placeholderTextColor={palette.textMuted}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
+                  <View
                     style={[
-                      styles.timeInputBox,
+                      styles.dateInputBox,
                       {
                         backgroundColor: palette.bgElevated,
                         borderColor: deadlineError ? palette.danger : palette.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <TextInput
+                      value={timeInput}
+                      onChangeText={handleTimeTextChange}
+                      placeholder={is24h ? '14:05' : '02:05'}
+                      placeholderTextColor={palette.textMuted}
+                      keyboardType="number-pad"
+                      maxLength={5}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      style={{
+                        flex: 1,
                         color: palette.textPrimary,
                         fontSize: scaled(14.5),
                         fontFamily,
                         fontWeight: '600',
-                      },
-                    ]}
-                  />
+                        paddingVertical: 10,
+                        paddingLeft: 12,
+                        paddingRight: 6,
+                      }}
+                    />
+                    {!is24h && (
+                      <>
+                        <View
+                          style={[
+                            styles.meridiemDivider,
+                            { backgroundColor: palette.borderSubtle },
+                          ]}
+                        />
+                        <SpringPressable
+                          accessibilityLabel={`Switch to ${meridiem === 'PM' ? 'AM' : 'PM'}`}
+                          haptic="selection"
+                          scaleTo={0.9}
+                          onPress={() =>
+                            setMeridiem((prev) => (prev === 'PM' ? 'AM' : 'PM'))
+                          }
+                          style={styles.meridiemToggleBtn}
+                        >
+                          <Text
+                            style={{
+                              color: palette.accentCoral,
+                              fontSize: scaled(13.5),
+                              fontFamily,
+                              fontWeight: '800',
+                              letterSpacing: 0.4,
+                            }}
+                          >
+                            {meridiem}
+                          </Text>
+                        </SpringPressable>
+                      </>
+                    )}
+                  </View>
                 </View>
               </View>
 
@@ -1430,11 +1529,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  timeInputBox: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+  meridiemDivider: {
+    width: 1,
+    height: 20,
+    marginRight: 2,
+  },
+  meridiemToggleBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   monthHeader: {
     flexDirection: 'row',
