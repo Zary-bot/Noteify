@@ -173,20 +173,27 @@ If you want to compile the `.apk` offline/locally on your own machine:
 ### 4.5 Install on Your Phone via USB Debugging (Same App as GitHub Releases)
 
 1. On your phone: **Settings → About phone → tap "Build number" 7 times**, then **Settings → Developer options → USB debugging: ON**.
-2. Plug the phone into your computer, unlock it, and tap **Allow** on the "Allow USB debugging?" prompt.
-3. From the `Noteify` root folder run:
-   ```bash
+2. Plug the phone into your computer with a data-capable USB cable, unlock it, set USB mode to **File transfer** (if prompted), and tap **Allow** on the **"Allow USB debugging?"** pop-up.
+3. Open **PowerShell** (or Terminal) in your `Noteify` root folder and run:
+   ```powershell
+   # One-time on Windows if PowerShell blocks pnpm.ps1:
+   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+
+   # Pull the latest code, install dependencies, and install the exact GitHub Release APK over USB:
+   git checkout main
+   git pull origin main
+   pnpm install
    pnpm android:usb
    ```
 
-That downloads the **exact** `noteify-android.apk` from the GitHub Release matching the version in `apps/mobile/app.json` and installs it with `adb`. You don't need to install `adb` yourself: if it's missing, the script downloads Google's official platform-tools into `.android-tools/`.
+That downloads the **exact** `noteify-android.apk` from the GitHub Release matching the version in `apps/mobile/app.json`, verifies its SHA-256 digest automatically, and installs it with `adb`. You don't need to install `adb` yourself: if it's missing, the script downloads Google's official platform-tools into `.android-tools/`.
 
 | Command | What gets installed |
 | :--- | :--- |
-| `pnpm android:usb` | The GitHub Release APK for the current version (byte-for-byte identical) |
-| `pnpm android:usb --tag v2.2.0` | A specific GitHub Release |
+| `pnpm android:usb` | The GitHub Release APK for the current version (SHA-256 verified, byte-for-byte identical) |
+| `pnpm android:usb --tag v2.3.1` | A specific GitHub Release |
 | `pnpm android:usb:local` | An APK built on your computer with the same script as CI (needs JDK + Android SDK) |
-| `pnpm android:usb --replace` | Uninstalls the existing Noteify first (see below) |
+| `pnpm android:usb --replace` | Uninstalls the existing Noteify first (needed once when switching signing keys) |
 
 > [!WARNING]
 > **"Signatures do not match" / `INSTALL_FAILED_UPDATE_INCOMPATIBLE`:** your phone has an older Noteify that was signed with a different key (the original **v1.0** app, or a development build from Android Studio / `expo run:android`). Android can't update it in place, so run `pnpm android:usb --replace` once. **This deletes the notes saved inside that old app on the phone.** After that, USB installs and GitHub Release installs update each other normally.
