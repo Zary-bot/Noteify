@@ -7,12 +7,10 @@ import {
   ArrowRight,
   CheckCircle2,
   Download,
-  ExternalLink,
   Globe,
   Moon,
   Smartphone,
   Sun,
-  Terminal,
 } from 'lucide-react';
 import { useNoteify } from '@/context/NoteifyProvider';
 
@@ -118,12 +116,15 @@ export function DownloadPageClient() {
             Install Noteify on Android, iOS, or your desktop.
           </h1>
           <p className="hero-lede">
-            Choose the standalone Android APK for offline native device alarms, install
-            the progressive web app on any screen, or test live via Expo Go.
+            Choose the standalone Android APK for offline native device alarms, or install
+            the progressive web app on any screen.
           </p>
         </div>
 
-        <div className="feature-columns">
+        <div
+          className="feature-columns"
+          style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}
+        >
           {/* 1. Android APK Card */}
           <section
             className="feature-article"
@@ -135,7 +136,7 @@ export function DownloadPageClient() {
                   <Smartphone size={13} /> Android 10+
                 </span>
                 <span className="mono-text" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                  v2.0.0 {apkInfo.fileSizeMb ? `· ${apkInfo.fileSizeMb}` : ''}
+                  v2.3.2 {apkInfo.fileSizeMb ? `· ${apkInfo.fileSizeMb}` : ''}
                 </span>
               </div>
 
@@ -187,16 +188,6 @@ export function DownloadPageClient() {
                 style={{ width: '100%' }}
               >
                 <Download size={16} /> Download noteify-android.apk
-              </a>
-              <a
-                href={apkInfo.githubReleasesPageUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                id="github-releases-link"
-                className="btn btn-secondary btn-sm"
-                style={{ width: '100%' }}
-              >
-                View all GitHub Releases <ExternalLink size={13} />
               </a>
             </div>
           </section>
@@ -251,57 +242,6 @@ export function DownloadPageClient() {
                 Launch Web Desk in Browser →
               </Link>
             </div>
-          </section>
-
-          {/* 3. Expo Go & Local Developer Build */}
-          <section
-            className="feature-article"
-            style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1.25rem' }}
-          >
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
-                <span className="badge badge-amber">
-                  <Terminal size={13} /> Developer & iOS Preview
-                </span>
-                <span className="mono-text" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                  Expo SDK 58
-                </span>
-              </div>
-
-              <h3>Run via Expo Go or Build CLI</h3>
-              <p style={{ marginBottom: '0.85rem' }}>
-                Preview instantly on physical iOS and Android phones during development,
-                or compile your own signed APK from source:
-              </p>
-
-              <div
-                className="mono-text"
-                style={{
-                  padding: '0.75rem',
-                  borderRadius: '10px',
-                  background: 'var(--bg-subtle)',
-                  fontSize: '0.76rem',
-                  lineHeight: 1.65,
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <div># Live preview in Expo Go</div>
-                <div>pnpm dev:mobile</div>
-                <div style={{ marginTop: '0.4rem' }}># Build standalone APK</div>
-                <div>pnpm build:apk</div>
-              </div>
-            </div>
-
-            <a
-              href="https://github.com/Zary-bot/Noteify/blob/main/SETUP.md"
-              target="_blank"
-              rel="noopener noreferrer"
-              id="read-setup-guide-link"
-              className="btn btn-secondary btn-sm"
-              style={{ width: '100%' }}
-            >
-              Read full SETUP.md guide <ExternalLink size={13} />
-            </a>
           </section>
         </div>
       </main>
